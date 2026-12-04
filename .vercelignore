@@ -1,0 +1,15 @@
+# Upload only what scripts/build-site.mjs needs to build the install page.
+# Everything else, including local-only notes, stays on this computer.
+/*
+!/vercel.json
+!/site
+!/installer
+!/scripts
+/scripts/*
+!/scripts/build-site.mjs
+!/docs
+/docs/*
+!/docs/install-guide
+/docs/install-guide/*
+!/docs/install-guide/fonts
+!/docs/install-guide/img
