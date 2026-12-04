@@ -18,7 +18,8 @@ export function progressLabel(s: Session): string {
   const current = formatValue(s.currentValue);
   const finish = formatValue(s.finishValue);
   const percent = progressPercent(s);
-  const directionText = s.direction === 'up' ? 'Counting up' : 'Counting down';
-  const modeText = s.mode === 'manual' ? 'Manual' : 'Automatic';
-  return `${current} of ${finish} · ${percent}% · ${directionText} · ${modeText}`;
+  const directionText = s.direction === 'up' ? 'counting up' : 'counting down';
+  const modeText = s.mode === 'manual' ? 'manual' : 'automatic';
+  // T4a V4: plain wording, no dot separators (Olumide, 13 Nov).
+  return `${current} of ${finish} (${percent}%), ${directionText}, ${modeText}`;
 }
