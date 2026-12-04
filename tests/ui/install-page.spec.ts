@@ -1,36 +1,47 @@
 // The install page (site/, built to dist/site/ by scripts/build-site.mjs and
-// served by scripts/serve-site.mjs, as on the web). Four states: a detected
-// Mac, a detected Windows PC, after the switch to the other system, and a
-// system the page cannot tell or JavaScript off, which shows both. Plus the
-// four installer scripts served as text, the Copy button, and no sideways
-// scrolling at phone widths.
+// served by scripts/serve-site.mjs, as on the web), to the canvas design
+// "Install page" (T5 V7). States: a detected Mac, a detected Windows PC, after
+// the Mac and Windows switch, a computer the page cannot tell or JavaScript
+// off (both commands), and a phone (install on the computer that runs OBS).
+// Plus Copy, the working demo, the four installer scripts served as text,
+// fonts served from the page itself, and no sideways scrolling at phone widths.
 //
 // Chromium's navigator.userAgentData follows only a CDP user agent override
 // with metadata, not Playwright's userAgent option, so each state sets both.
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext, type Browser } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startSiteServer } from '../../scripts/serve-site.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version as string;
 
-type System = 'mac' | 'windows' | 'linux';
-const AGENTS: Record<System, { userAgent: string; platform: string; navPlatform: string }> = {
+type System = 'mac' | 'windows' | 'linux' | 'iphone';
+const AGENTS: Record<System, { userAgent: string; platform: string; navPlatform: string; mobile: boolean }> = {
   mac: {
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
     platform: 'macOS',
     navPlatform: 'MacIntel',
+    mobile: false,
   },
   windows: {
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
     platform: 'Windows',
     navPlatform: 'Win32',
+    mobile: false,
   },
   linux: {
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
     platform: 'Linux',
     navPlatform: 'Linux x86_64',
+    mobile: false,
+  },
+  iphone: {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    platform: 'iOS',
+    navPlatform: 'iPhone',
+    mobile: true,
   },
 };
 
@@ -42,13 +53,20 @@ test.afterAll(async () => {
   await site.close();
 });
 
-async function openAs(context: BrowserContext, system: System): Promise<{ page: Page; errors: string[] }> {
+async function contextFor(browser: Browser, system: System, viewport = { width: 1280, height: 800 }): Promise<BrowserContext> {
+  const mobile = AGENTS[system].mobile;
+  return browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
+}
+
+async function openAs(context: BrowserContext, system: System): Promise<{ page: Page; errors: string[]; requests: string[] }> {
   const page = await context.newPage();
   const errors: string[] = [];
+  const requests: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
   });
   page.on('pageerror', (err) => errors.push(err.message));
+  page.on('request', (req) => requests.push(req.url()));
   const agent = AGENTS[system];
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setUserAgentOverride', {
@@ -59,17 +77,19 @@ async function openAs(context: BrowserContext, system: System): Promise<{ page: 
       fullVersion: '140.0.0.0',
       platform: agent.platform,
       platformVersion: '15.0.0',
-      architecture: 'x86',
+      architecture: agent.mobile ? '' : 'x86',
       model: '',
-      mobile: false,
+      mobile: agent.mobile,
     },
   });
   await page.goto(`${site.origin}/`);
-  return { page, errors };
+  return { page, errors, requests };
 }
 
 const mac = (page: Page) => page.locator('#cmd-mac');
 const win = (page: Page) => page.locator('#cmd-win');
+const pick = (page: Page, os: 'mac' | 'windows') => page.locator(`#install [data-pick="${os}"]`);
+const note = (page: Page) => page.locator('#os-note');
 
 async function expectNoSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -77,72 +97,89 @@ async function expectNoSidewaysScroll(page: Page) {
 }
 
 test.describe('install page @p1 @install-page', () => {
-  test('a detected Mac sees only the Mac command, says so, and offers Windows', async ({ browser }) => {
-    const context = await browser.newContext();
+  test('a detected Mac sees only the Mac line, with Mac picked in the switch', async ({ browser }) => {
+    const context = await contextFor(browser, 'mac');
     const { page, errors } = await openAs(context, 'mac');
     await expect(page.locator('html')).toHaveAttribute('data-os-detected', 'mac');
     await expect(mac(page)).toBeVisible();
     await expect(mac(page)).toHaveText(`curl -fsSL ${site.origin}/install.sh | bash`);
     await expect(win(page)).toBeHidden();
-    await expect(page.getByText('For Mac', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'On Windows?' })).toBeVisible();
+    await expect(pick(page, 'mac')).toHaveAttribute('aria-pressed', 'true');
+    await expect(pick(page, 'windows')).toHaveAttribute('aria-pressed', 'false');
+    await expect(note(page)).toHaveText('We picked Mac for this computer. On Windows? Switch above.');
+    await expect(page.getByText('Paste this in Terminal and press Return')).toBeVisible();
+    await expect(page.getByText('Install on the computer that runs OBS.', { exact: false })).toBeHidden();
+    await page.locator('#update > summary').click();
     await expect(page.locator('#cmd-mac-uninstall')).toHaveText(`curl -fsSL ${site.origin}/uninstall.sh | bash`);
     await expect(page.locator('#cmd-win-uninstall')).toBeHidden();
+    await page.locator('#double-click > summary').click();
     await expect(page.getByText('Install Live Counter.command').first()).toBeVisible();
     await expect(page.getByText('Install Live Counter.bat')).toBeHidden();
     await expect(page.getByRole('heading', { name: 'On a Mac' }).first()).toBeHidden();
+    await expect(page.locator('.version')).toHaveText(`v${VERSION}`);
     expect(errors).toEqual([]);
     await context.close();
   });
 
-  test('a detected Windows PC sees only the PowerShell command, says so, and offers Mac', async ({ browser }) => {
-    const context = await browser.newContext();
+  test('a detected Windows PC sees only the PowerShell line, with Windows picked', async ({ browser }) => {
+    const context = await contextFor(browser, 'windows');
     const { page, errors } = await openAs(context, 'windows');
     await expect(page.locator('html')).toHaveAttribute('data-os-detected', 'windows');
     await expect(win(page)).toBeVisible();
     await expect(win(page)).toHaveText(`irm ${site.origin}/install.ps1 | iex`);
     await expect(mac(page)).toBeHidden();
-    await expect(page.getByText('For Windows', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'On a Mac?' })).toBeVisible();
+    await expect(pick(page, 'windows')).toHaveAttribute('aria-pressed', 'true');
+    await expect(note(page)).toHaveText('We picked Windows for this computer. On a Mac? Switch above.');
+    await expect(page.getByText('Paste this in PowerShell and press Enter')).toBeVisible();
+    await expect(page.locator('.key-list .kc', { hasText: 'Alt' }).first()).toBeVisible();
+    await expect(page.locator('.key-list .kc', { hasText: 'Option' }).first()).toBeHidden();
+    await page.locator('#update > summary').click();
     await expect(page.locator('#cmd-win-uninstall')).toHaveText(`irm ${site.origin}/uninstall.ps1 | iex`);
     await expect(page.locator('#cmd-mac-uninstall')).toBeHidden();
+    await page.locator('#double-click > summary').click();
     await expect(page.getByText('Install Live Counter.bat')).toBeVisible();
     await expect(page.getByText('Install Live Counter.command')).toBeHidden();
     expect(errors).toEqual([]);
     await context.close();
   });
 
-  test('the switch swaps the command, the double-click steps and the uninstall line together', async ({ browser }) => {
-    const context = await browser.newContext();
+  test('the switch swaps the line, the keys, the double-click steps and the uninstall line together', async ({ browser }) => {
+    const context = await contextFor(browser, 'mac');
     const { page, errors } = await openAs(context, 'mac');
-    await page.getByRole('button', { name: 'On Windows?' }).click();
+    await pick(page, 'windows').click();
     await expect(win(page)).toBeVisible();
     await expect(mac(page)).toBeHidden();
-    await expect(page.getByText('For Windows', { exact: true })).toBeVisible();
+    await expect(pick(page, 'windows')).toHaveAttribute('aria-pressed', 'true');
+    await expect(note(page)).toHaveText('Showing the Windows steps.');
+    await expect(page.locator('.key-list .kc', { hasText: 'Alt' }).first()).toBeVisible();
+    await page.locator('#double-click > summary').click();
     await expect(page.getByText('Install Live Counter.bat')).toBeVisible();
+    await page.locator('#update > summary').click();
     await expect(page.locator('#cmd-win-uninstall')).toBeVisible();
     await expect(page.locator('#cmd-mac-uninstall')).toBeHidden();
-    await page.getByRole('button', { name: 'On a Mac?' }).click();
+    await pick(page, 'mac').click();
     await expect(mac(page)).toBeVisible();
     await expect(win(page)).toBeHidden();
+    await expect(note(page)).toHaveText('Showing the Mac steps.');
     expect(errors).toEqual([]);
     await context.close();
   });
 
-  test('a system the page cannot tell shows both commands under their own headings, with no switch', async ({ browser }) => {
-    const context = await browser.newContext();
+  test('a computer the page cannot tell shows both lines under their own headings, with no switch', async ({ browser }) => {
+    const context = await contextFor(browser, 'linux');
     const { page, errors } = await openAs(context, 'linux');
     await expect(page.locator('html')).toHaveAttribute('data-os-detected', 'unknown');
     await expect(mac(page)).toBeVisible();
     await expect(win(page)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On a Mac' }).first()).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On Windows' }).first()).toBeVisible();
-    await expect(page.locator('#switch')).toBeHidden();
+    await expect(page.locator('#install .seg')).toBeHidden();
+    await expect(note(page)).toBeHidden();
     expect(errors).toEqual([]);
     await context.close();
   });
 
-  test('with JavaScript off both commands show, built for the page address', async ({ browser }) => {
+  test('with JavaScript off both lines show, built for the page address', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto(`${site.origin}/`);
@@ -150,18 +187,68 @@ test.describe('install page @p1 @install-page', () => {
     await expect(win(page)).toBeVisible();
     await expect(mac(page)).toHaveText(/^curl -fsSL https?:\/\/[^ ]+\/install\.sh \| bash$/);
     await expect(win(page)).toHaveText(/^irm https?:\/\/[^ ]+\/install\.ps1 \| iex$/);
-    await expect(page.locator('#switch')).toBeHidden();
-    await expect(page.locator('#theme')).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'On a Mac' }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'On Windows' }).first()).toBeVisible();
+    await expect(page.locator('#install .seg')).toBeHidden();
+    await expect(page.locator('.phone-only')).toBeHidden();
+    await expect(page.locator('.demo-note')).toBeHidden();
     await context.close();
   });
 
-  test('Copy puts the exact line on the clipboard', async ({ browser }) => {
-    const context = await browser.newContext();
+  test('a phone says to install on the computer that runs OBS, offers the page link, and shows the line to read', async ({ browser }) => {
+    const context = await contextFor(browser, 'iphone', { width: 390, height: 844 });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: site.origin });
+    const { page, errors } = await openAs(context, 'iphone');
+    await expect(page.locator('html')).toHaveAttribute('data-device', 'phone');
+    await expect(page.locator('#install')).toBeHidden();
+    await expect(page.getByText("Install on the computer that runs OBS. Send yourself this page so it's there when you sit down.")).toBeVisible();
+    const phoneCmd = page.locator('.phone-only .read-cmd');
+    await expect(phoneCmd.filter({ visible: true })).toHaveText(`curl -fsSL ${site.origin}/install.sh | bash`);
+    await page.locator('.phone-only [data-pick="windows"]').click();
+    await expect(phoneCmd.filter({ visible: true })).toHaveText(`irm ${site.origin}/install.ps1 | iex`);
+    await expect(page.getByText('Paste the line in PowerShell and press Enter.')).toBeVisible();
+    await page.getByRole('button', { name: "Copy this page's link" }).click();
+    await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${site.origin}/`);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('Copy puts the exact line on the clipboard and says where to paste it', async ({ browser }) => {
+    const context = await contextFor(browser, 'mac');
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: site.origin });
     const { page } = await openAs(context, 'mac');
     await page.locator('[data-copy="cmd-mac"]').click();
-    await expect(page.getByText('Copied. Now paste it.').first()).toBeVisible();
+    await expect(page.getByText('Copied. Now paste it in Terminal and press Return.', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`curl -fsSL ${site.origin}/install.sh | bash`);
+    await pick(page, 'windows').click();
+    await page.locator('[data-copy="cmd-win"]').click();
+    await expect(page.getByText('Copied. Now paste it in PowerShell and press Enter.', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`irm ${site.origin}/install.ps1 | iex`);
+    await context.close();
+  });
+
+  test('the demo: +1 and -1 move the panel count and the on-screen count together', async ({ browser }) => {
+    const context = await contextFor(browser, 'mac');
+    const { page } = await openAs(context, 'mac');
+    const counts = page.locator('[data-count]');
+    await expect(counts).toHaveText(['37', '37']);
+    await page.locator('#demo-inc').click();
+    await expect(counts).toHaveText(['38', '38']);
+    await expect(page.locator('#progress')).toHaveText('38 of 50 (76%), counting up, manual');
+    await page.locator('#demo-dec').click();
+    await page.locator('#demo-dec').click();
+    await expect(counts).toHaveText(['36', '36']);
+    await context.close();
+  });
+
+  test('"What does this change on my computer?" opens under the steps', async ({ browser }) => {
+    const context = await contextFor(browser, 'mac');
+    const { page } = await openAs(context, 'mac');
+    const item = page.getByText('Saves a copy of every OBS settings file before it changes it.', { exact: false });
+    await expect(item).toBeHidden();
+    await page.getByText('What does this change on my computer?').click();
+    await expect(item).toBeVisible();
     await context.close();
   });
 
@@ -180,41 +267,65 @@ test.describe('install page @p1 @install-page', () => {
     }
   });
 
+  test('fonts come from the page itself: no request leaves the page address, and all four families load', async ({ browser }) => {
+    const context = await contextFor(browser, 'mac');
+    const { page, requests } = await openAs(context, 'mac');
+    await page.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
+    await page.evaluate(() => document.fonts.ready);
+    // document.fonts.check() is also true for a family with no face at all,
+    // so look for faces that actually loaded.
+    const loaded = await page.evaluate(() =>
+      Array.from(new Set(Array.from(document.fonts).filter((f) => f.status === 'loaded').map((f) => f.family.replace(/["']/g, '')))).sort(),
+    );
+    expect(loaded).toEqual(['Bricolage Grotesque', 'Instrument Sans', 'JetBrains Mono', 'Oswald']);
+    const elsewhere = requests.filter((u) => !u.startsWith(site.origin) && !u.startsWith('data:'));
+    expect(elsewhere).toEqual([]);
+    expect(await page.content()).not.toContain('googleapis');
+    await context.close();
+  });
+
   for (const width of [375, 390]) {
-    for (const system of ['mac', 'windows', 'linux'] as const) {
+    for (const system of ['mac', 'windows', 'linux', 'iphone'] as const) {
       test(`no sideways scrolling at ${width} px (${system})`, async ({ browser }) => {
-        const context = await browser.newContext({ viewport: { width, height: 800 } });
+        const context = await contextFor(browser, system, { width, height: 800 });
         const { page } = await openAs(context, system);
+        await page.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
         await expectNoSidewaysScroll(page);
         await context.close();
       });
     }
   }
 
-  // T5 V3: installing is the page's one job, so on a small phone (375 x 667,
-  // the shortest common iPhone screen) the command and its Copy button are on
-  // the first screen, above the preview picture.
-  for (const system of ['mac', 'windows', 'linux'] as const) {
-    test(`the command and Copy are on the first screen of a 375 px phone (${system})`, async ({ browser }) => {
-      const context = await browser.newContext({ viewport: { width: 375, height: 667 } });
+  test('on a 375 px phone the "install on the computer" note and Copy link are on the first screen', async ({ browser }) => {
+    const context = await contextFor(browser, 'iphone', { width: 375, height: 667 });
+    const { page } = await openAs(context, 'iphone');
+    for (const locator of [page.locator('.on-computer'), page.locator('#copy-link')]) {
+      const box = await locator.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.y + box!.height).toBeLessThanOrEqual(667);
+    }
+    await context.close();
+  });
+
+  for (const system of ['mac', 'windows'] as const) {
+    test(`on a 1280 x 800 screen the line and Copy are on the first screen (${system})`, async ({ browser }) => {
+      const context = await contextFor(browser, system);
       const { page } = await openAs(context, system);
-      const first = system === 'windows' ? 'cmd-win' : 'cmd-mac';
-      for (const selector of [`#${first}`, `[data-copy="${first}"]`]) {
+      const id = system === 'mac' ? 'cmd-mac' : 'cmd-win';
+      for (const selector of [`#${id}`, `[data-copy="${id}"]`]) {
         const box = await page.locator(selector).boundingBox();
         expect(box, selector).not.toBeNull();
-        expect(box!.y + box!.height, selector).toBeLessThanOrEqual(667);
+        expect(box!.y + box!.height, selector).toBeLessThanOrEqual(800);
       }
-      const preview = await page.locator('.preview').boundingBox();
-      const copy = await page.locator(`[data-copy="${first}"]`).boundingBox();
-      expect(preview!.y).toBeGreaterThan(copy!.y);
       await context.close();
     });
   }
 
-  test('every picture on the page loads', async ({ browser }) => {
-    const context = await browser.newContext();
+  test('every picture on the page loads, the double-click steps included', async ({ browser }) => {
+    const context = await contextFor(browser, 'linux');
     const { page } = await openAs(context, 'linux');
     const broken = await page.evaluate(async () => {
+      document.querySelectorAll('details').forEach((d) => (d.open = true));
       const imgs = Array.from(document.images);
       imgs.forEach((img) => (img.loading = 'eager'));
       await Promise.all(imgs.map((img) => img.decode().catch(() => undefined)));
