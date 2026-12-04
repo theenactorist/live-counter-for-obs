@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "echo build-site needs no packages",
+  "buildCommand": "node scripts/build-site.mjs",
+  "outputDirectory": "dist/site",
+  "framework": null,
+  "headers": [
+    {
+      "source": "/(.*)\\.(sh|ps1)",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    }
+  ]
+}
