@@ -366,7 +366,7 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
       el(
         'div',
         { class: 'list-row-meta' },
-        `${preset.startValue}→${preset.finishValue} · ${preset.mode} · Updated ${new Date(preset.updatedAt).toLocaleString()}`,
+        `${preset.startValue}→${preset.finishValue}, ${preset.mode}. Updated ${new Date(preset.updatedAt).toLocaleString()}`,
       ),
     );
 

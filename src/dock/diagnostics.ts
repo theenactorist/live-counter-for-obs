@@ -290,11 +290,11 @@ function computeSettingsIssues(settings: Record<string, unknown>, baseWidth: num
 // overlaySourceNames) assumes exactly one, so a second copy makes that
 // tracking ambiguous even though add-overlay itself only ever touches the
 // program scene's own match.
-const MULTI_SOURCE_TAIL = 'LIVE detection assumes one; remove duplicates.';
-
+// T4a V1: plain words; "ones" once there are three or more copies.
 function multiSourceWarningFor(matches: string[]): string | null {
   if (matches.length <= 1) return null;
-  return `Overlay URL found in ${matches.length} sources: ${matches.join(', ')}. ${MULTI_SOURCE_TAIL}`;
+  const extra = matches.length === 2 ? 'Delete the extra one' : 'Delete the extra ones';
+  return `The overlay is in ${matches.length} sources: ${matches.join(', ')}. ${extra} so LIVE shows correctly.`;
 }
 
 // T2 (improvement review INSTALL-5, T1 Q4): shown when the in-scene overlay
@@ -1230,7 +1230,7 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     // itself comes from, so this note can never disagree with what the
     // button is about to do.
     addOverlaySettingsIssues.hidden = state.settingsIssues.length === 0;
-    addOverlaySettingsIssues.textContent = state.settingsIssues.join(' · ');
+    addOverlaySettingsIssues.textContent = state.settingsIssues.join('; ');
     addOverlayEyeOff.hidden = !state.eyeOff;
     addOverlayMultiSource.hidden = state.multiSourceWarning === null;
     addOverlayMultiSource.textContent = state.multiSourceWarning ?? '';
@@ -1433,7 +1433,7 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     const overlayDiagLines: string[] = [];
     if (addOverlayState.oldCopy) overlayDiagLines.push(OVERLAY_OLD_COPY_TEXT);
     if (addOverlayState.settingsIssues.length > 0) {
-      overlayDiagLines.push(`Overlay settings issues: ${addOverlayState.settingsIssues.join(' · ')}`);
+      overlayDiagLines.push(`Overlay settings issues: ${addOverlayState.settingsIssues.join('; ')}`);
     }
     if (addOverlayState.eyeOff) overlayDiagLines.push(OVERLAY_EYE_OFF_TEXT);
     if (addOverlayState.multiSourceWarning !== null) overlayDiagLines.push(addOverlayState.multiSourceWarning);

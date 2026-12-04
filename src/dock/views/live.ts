@@ -595,7 +595,7 @@ export function mountLiveView(
           el(
             'div',
             { 'data-testid': 'live-add-overlay-settings-issues', class: 'diag-note diag-note-warn' },
-            state.settingsIssues.join(' · '),
+            state.settingsIssues.join('; '),
           ),
         );
       }
@@ -943,7 +943,7 @@ export function mountLiveView(
   }
 
   function progressText(session: Session): string {
-    return progressLabel(session) + (session.mode === 'automatic' ? ` · 1 count every ${session.intervalSeconds}s` : '');
+    return progressLabel(session) + (session.mode === 'automatic' ? `, 1 count every ${session.intervalSeconds}s` : '');
   }
 
   function jumpPreviewText(session: Session): string {

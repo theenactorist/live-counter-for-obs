@@ -204,9 +204,9 @@ test.describe('dock Live view', () => {
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
       await page.getByTestId('mode-toggle').click(); // manual -> automatic
 
-      await expect(page.getByTestId('progress-line')).toContainText('Counting up');
+      await expect(page.getByTestId('progress-line')).toContainText('counting up');
       await page.getByTestId('btn-reverse').click();
-      await expect(page.getByTestId('progress-line')).toContainText('Counting down');
+      await expect(page.getByTestId('progress-line')).toContainText('counting down');
     } finally {
       await mock.close();
     }
@@ -227,9 +227,9 @@ test.describe('dock Live view', () => {
       await page.getByTestId('mode-toggle').click();
       await expect(page.getByTestId('btn-reverse')).toBeVisible();
 
-      await expect(page.getByTestId('progress-line')).toContainText('Counting up');
+      await expect(page.getByTestId('progress-line')).toContainText('counting up');
       await page.getByTestId('btn-reverse').click();
-      await expect(page.getByTestId('progress-line')).toContainText('Counting down');
+      await expect(page.getByTestId('progress-line')).toContainText('counting down');
 
       // Switching back to manual removes it again.
       await page.getByTestId('mode-toggle').click();

@@ -1840,10 +1840,10 @@ test.describe('Diagnostics view', () => {
 
       const warning = page.getByTestId('add-overlay-multi-source');
       await expect(warning).toBeVisible();
-      await expect(warning).toContainText('Overlay URL found in 2 sources');
+      await expect(warning).toContainText('The overlay is in 2 sources');
       await expect(warning).toContainText('Live Counter Overlay');
       await expect(warning).toContainText('Duplicate Overlay Source');
-      await expect(warning).toContainText('remove duplicates');
+      await expect(warning).toContainText('Delete the extra one so LIVE shows correctly.');
     } finally {
       await mockTwo.close();
     }

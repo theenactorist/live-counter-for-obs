@@ -75,10 +75,10 @@ describe('progressLabel', () => {
       hiddenByCompletion: false,
       updatedAt: new Date().toISOString(),
     });
-    expect(label).toBe('40 of 0 · 20% · Counting down · Manual');
+    expect(label).toBe('40 of 0 (20%), counting down, manual');
   });
 
-  it('automatic session yields Automatic in label', () => {
+  it('automatic session yields automatic in label', () => {
     const label = progressLabel({
       schemaVersion: 1,
       revision: 0,
@@ -96,10 +96,10 @@ describe('progressLabel', () => {
       hiddenByCompletion: false,
       updatedAt: new Date().toISOString(),
     });
-    expect(label).toBe('23 of 50 · 46% · Counting up · Automatic');
+    expect(label).toBe('23 of 50 (46%), counting up, automatic');
   });
 
-  it('direction "up" yields "Counting up"', () => {
+  it('direction "up" yields "counting up"', () => {
     const s: Session = {
       schemaVersion: 1,
       revision: 0,
@@ -118,10 +118,10 @@ describe('progressLabel', () => {
       updatedAt: new Date().toISOString(),
     };
     const label = progressLabel(s);
-    expect(label).toContain('Counting up');
+    expect(label).toContain('counting up');
   });
 
-  it('direction "down" yields "Counting down"', () => {
+  it('direction "down" yields "counting down"', () => {
     const s: Session = {
       schemaVersion: 1,
       revision: 0,
@@ -140,6 +140,6 @@ describe('progressLabel', () => {
       updatedAt: new Date().toISOString(),
     };
     const label = progressLabel(s);
-    expect(label).toContain('Counting down');
+    expect(label).toContain('counting down');
   });
 });
