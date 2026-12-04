@@ -4,7 +4,7 @@
   "type": "module",
   "version": "0.3.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "vite --mode dock",
