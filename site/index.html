@@ -117,13 +117,25 @@
     @media (min-width: 720px) { .page { padding: 0 24px 6rem; } }
 
     /* ---------- hero ---------- */
-    .hero { padding: 3rem 0 2rem; border-bottom: 1px solid var(--line); margin-bottom: 2.5rem; position: relative; }
+    .hero { padding: 1.75rem 0 2rem; border-bottom: 1px solid var(--line); margin-bottom: 2.5rem; position: relative; }
+    @media (min-width: 720px) { .hero { padding-top: 3rem; } }
     .hero h1 {
       font-family: var(--display); font-weight: 700; text-transform: uppercase;
-      font-size: clamp(2.6rem, 9vw, 5.5rem); line-height: 0.95; letter-spacing: -0.01em;
-      margin: 0 0 1rem; padding-right: 7.5rem;
+      font-size: clamp(2.4rem, 9vw, 5.5rem); line-height: 0.95; letter-spacing: -0.01em;
+      margin: 0 0 0.75rem; padding-right: 7.5rem;
     }
     .hero p.lede { font-size: 1.2rem; color: var(--ink-2); margin: 0 0 1.75rem; max-width: 42ch; }
+    .install {
+      margin: 0 0 2rem; padding: 1rem 1rem 0.5rem; border: 1px solid var(--line); border-radius: 12px;
+      background: var(--paper-2); box-shadow: var(--shadow);
+    }
+    @media (min-width: 720px) { .install { padding: 1.25rem 1.5rem 0.75rem; } }
+    .install p { margin: 0 0 0.6rem; }
+    .install .before { color: var(--ink-2); font-size: 0.98rem; }
+    .install .how { font-size: 1rem; }
+    .install .done { font-size: 0.98rem; color: var(--ink-2); }
+    .install h2 { font-size: 1.15rem; font-family: var(--body); text-transform: none; letter-spacing: 0; margin: 1rem 0 0.4rem; }
+    .install .cmd { margin-top: 0.25rem; }
     .hero__tools { position: absolute; right: 0; top: 1.25rem; }
     .preview {
       margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow);
@@ -232,10 +244,36 @@
   <div class="page">
     <header class="hero">
       <h1>Live Counter<br />for OBS</h1>
-      <p class="lede">A big number on your stream that you count live from inside OBS. Install it with one line.</p>
+      <p class="lede">A big number on your stream that you count live from inside OBS.</p>
       <div class="hero__tools">
         <button class="btn" id="theme" type="button" aria-pressed="false" hidden>Dark mode</button>
       </div>
+
+      <section id="install" class="install" aria-label="Install">
+        <p class="before"><b>Quit OBS first.</b> You need OBS 31 or later, opened once.</p>
+
+        <div class="picked when-picked">
+          <p class="tag"><span class="only-mac">For Mac</span><span class="only-win">For Windows</span></p>
+          <button class="switch" type="button" id="switch"><span class="only-mac">On Windows?</span><span class="only-win">On a Mac?</span></button>
+        </div>
+
+        <div class="os-mac" data-os-block="mac">
+          <h2 class="when-both">On a Mac</h2>
+          <p class="how">Open <b>Terminal</b> (<kbd>Cmd</kbd> + <kbd>Space</kbd>, type <code>Terminal</code>), paste this line and press <kbd>Return</kbd>:</p>
+          <div class="cmd"><code data-cmd id="cmd-mac">curl -fsSL __SITE_ORIGIN__/install.sh | bash</code><button class="copy" type="button" data-copy="cmd-mac">Copy</button></div>
+          <p class="copied-msg" aria-live="polite"></p>
+        </div>
+
+        <div class="os-win" data-os-block="windows">
+          <h2 class="when-both">On Windows</h2>
+          <p class="how">Open <b>PowerShell</b> (the <kbd>Windows</kbd> key, type <code>PowerShell</code>), paste this line and press <kbd>Enter</kbd>:</p>
+          <div class="cmd"><code data-cmd id="cmd-win">irm __SITE_ORIGIN__/install.ps1 | iex</code><button class="copy" type="button" data-copy="cmd-win">Copy</button></div>
+          <p class="copied-msg" aria-live="polite"></p>
+        </div>
+
+        <p class="done">Wait for <b>Done. Open OBS.</b> It takes a few seconds. Then <a href="#after">add the overlay in OBS</a>.</p>
+      </section>
+
       <figure class="preview">
         <img src="img/live-counter-preview.png" width="1600" height="900" alt="The Live Counter control panel in OBS beside the on-screen counter, showing HALLELUJAH × 37." />
       </figure>
@@ -252,48 +290,8 @@
         </ul>
       </section>
 
-      <section id="before">
-        <h2>Before you start</h2>
-        <ol class="steps">
-          <li>You need <b>OBS Studio 31 or later</b> on a Mac or a Windows PC.</li>
-          <li><b>Open OBS once</b>, so it saves its settings.</li>
-          <li><b>Quit OBS.</b> The installer changes OBS settings, so OBS must be closed.</li>
-        </ol>
-      </section>
-
-      <section id="install">
-        <h2>Install</h2>
-
-        <div class="picked when-picked">
-          <p class="tag"><span class="only-mac">For Mac</span><span class="only-win">For Windows</span></p>
-          <button class="switch" type="button" id="switch"><span class="only-mac">On Windows?</span><span class="only-win">On a Mac?</span></button>
-        </div>
-
-        <div class="os-mac" data-os-block="mac">
-          <h3 class="when-both">On a Mac</h3>
-          <ol class="steps">
-            <li>Open <b>Terminal</b>: press <kbd>Cmd</kbd> + <kbd>Space</kbd>, type <code>Terminal</code> and press <kbd>Return</kbd>.</li>
-            <li>Paste this line and press <kbd>Return</kbd>:
-              <div class="cmd"><code data-cmd id="cmd-mac">curl -fsSL __SITE_ORIGIN__/install.sh | bash</code><button class="copy" type="button" data-copy="cmd-mac">Copy</button></div>
-              <p class="copied-msg" aria-live="polite"></p>
-            </li>
-            <li>Wait for <b>Done. Open OBS.</b> It takes a few seconds.</li>
-          </ol>
-        </div>
-
-        <div class="os-win" data-os-block="windows">
-          <h3 class="when-both">On Windows</h3>
-          <ol class="steps">
-            <li>Open <b>PowerShell</b>: press the <kbd>Windows</kbd> key, type <code>PowerShell</code> and press <kbd>Enter</kbd>.</li>
-            <li>Paste this line and press <kbd>Enter</kbd>:
-              <div class="cmd"><code data-cmd id="cmd-win">irm __SITE_ORIGIN__/install.ps1 | iex</code><button class="copy" type="button" data-copy="cmd-win">Copy</button></div>
-              <p class="copied-msg" aria-live="polite"></p>
-            </li>
-            <li>Wait for <b>Done. Open OBS.</b> It takes a few seconds.</li>
-          </ol>
-        </div>
-
-        <h3>Then, in OBS</h3>
+      <section id="after">
+        <h2>After installing</h2>
         <ol class="steps">
           <li>Open OBS. The <b>Live Counter</b> panel is there and already connected.</li>
           <li>Put the scene you want the counter in into <b>Program</b>.</li>
@@ -312,7 +310,7 @@
         </table>
         <div class="note">
           <p class="tag">Good to know</p>
-          <p>Before it changes an OBS settings file, the installer saves a copy next to it. Keys you already set are never changed.</p>
+          <p>Before it changes an OBS settings file, the installer saves a copy next to it. Keys you already set are never changed. OBS must be closed while it runs; if OBS is open, it asks you to quit OBS first.</p>
         </div>
       </section>
 

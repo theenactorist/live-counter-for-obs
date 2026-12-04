@@ -191,6 +191,26 @@ test.describe('install page @p1 @install-page', () => {
     }
   }
 
+  // T5 V3: installing is the page's one job, so on a small phone (375 x 667,
+  // the shortest common iPhone screen) the command and its Copy button are on
+  // the first screen, above the preview picture.
+  for (const system of ['mac', 'windows', 'linux'] as const) {
+    test(`the command and Copy are on the first screen of a 375 px phone (${system})`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width: 375, height: 667 } });
+      const { page } = await openAs(context, system);
+      const first = system === 'windows' ? 'cmd-win' : 'cmd-mac';
+      for (const selector of [`#${first}`, `[data-copy="${first}"]`]) {
+        const box = await page.locator(selector).boundingBox();
+        expect(box, selector).not.toBeNull();
+        expect(box!.y + box!.height, selector).toBeLessThanOrEqual(667);
+      }
+      const preview = await page.locator('.preview').boundingBox();
+      const copy = await page.locator(`[data-copy="${first}"]`).boundingBox();
+      expect(preview!.y).toBeGreaterThan(copy!.y);
+      await context.close();
+    });
+  }
+
   test('every picture on the page loads', async ({ browser }) => {
     const context = await browser.newContext();
     const { page } = await openAs(context, 'linux');
