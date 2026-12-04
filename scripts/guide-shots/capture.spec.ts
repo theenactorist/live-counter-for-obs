@@ -44,7 +44,7 @@ test('capture guide screenshots', async ({ browser }) => {
   await setupPage.screenshot({ path: path.join(OUT, 'plugin-setup-page.png'), fullPage: true });
   await setupCtx.close();
 
-  const mock = await startMockObs({ programScene: 'Sunday Service', scenes: ['Sunday Service'] });
+  const mock = await startMockObs({ programScene: 'Main', scenes: ['Main'] });
   try {
     const dockCtx = await browser.newContext({ viewport: DOCK_VIEWPORT, deviceScaleFactor: 2, colorScheme: 'dark' });
     const dock = await dockCtx.newPage();
