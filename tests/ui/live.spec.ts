@@ -311,6 +311,9 @@ test.describe('dock Live view', () => {
       await startSession(page, { startValue: 0, finishValue: 1000, mode: 'automatic', intervalSeconds: 0.5 });
 
       await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 0.5s');
+      // T4a V4: the rate shows only here, so the progress line stays short.
+      await expect(page.getByTestId('progress-line')).toContainText('counting up, automatic');
+      await expect(page.getByTestId('progress-line')).not.toContainText('count every');
       await page.getByTestId('auto-faster').click();
       await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 0.25s');
       await page.getByTestId('auto-slower').click();

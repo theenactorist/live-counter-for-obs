@@ -942,10 +942,6 @@ export function mountLiveView(
     );
   }
 
-  function progressText(session: Session): string {
-    return progressLabel(session) + (session.mode === 'automatic' ? `, 1 count every ${session.intervalSeconds}s` : '');
-  }
-
   function jumpPreviewText(session: Session): string {
     const parsed = parseJumpValue(ui.jumpValue);
     return `${session.currentValue} → ${parsed !== null ? String(parsed) : '–'}`;
@@ -957,7 +953,9 @@ export function mountLiveView(
 
     root.appendChild(el('div', { 'data-testid': 'current-value', class: 'current-value' }, formatValue(session.currentValue)));
 
-    root.appendChild(el('div', { 'data-testid': 'progress-line', class: 'progress-line' }, progressText(session)));
+    // T4a V4: no rate here; the automatic controls show it on its own line
+    // (`auto-rate`), so this line fits the 300 px dock in both modes.
+    root.appendChild(el('div', { 'data-testid': 'progress-line', class: 'progress-line' }, progressLabel(session)));
 
     const chip = chipFor(session);
     const chipEl = el('div', { 'data-testid': 'status-chip', class: 'status-chip' });
@@ -1323,7 +1321,7 @@ export function mountLiveView(
 
     const { lo, hi } = rangeOf(session);
     value.textContent = formatValue(session.currentValue);
-    progress.textContent = progressText(session);
+    progress.textContent = progressLabel(session);
     undo.disabled = session.undoStack.length === 0;
     plus.disabled = session.currentValue === hi;
     minus.disabled = session.currentValue === lo;
