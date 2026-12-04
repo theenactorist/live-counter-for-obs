@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit",
     "build": "vite build --mode dock && vite build --mode overlay && vite build --mode setup && node scripts/copy-font-licenses.mjs && node scripts/copy-static.mjs",
     "package": "node scripts/package-release.mjs",
+    "release:preview": "npm run build && node scripts/release-preview/run.mjs",
+    "release:assets": "npm run package && node scripts/release-preview/run.mjs",
     "pretest:ui": "npm run build",
     "test:ui": "playwright test",
     "shots:guide": "playwright test -c scripts/guide-shots/playwright.config.ts",
