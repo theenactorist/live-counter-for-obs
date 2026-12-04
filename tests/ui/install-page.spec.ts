@@ -321,6 +321,34 @@ test.describe('install page @p1 @install-page', () => {
     });
   }
 
+  // T5 V8: the whole line shows at every width. It wraps inside its box (the
+  // longest real address is a Vercel preview's), never scrolls or hides; Copy
+  // sits beside it on a computer screen and below it on a narrow one.
+  const LONG = 'https://live-counter-for-csgyadjhh-theenactorists-projects.vercel.app';
+  for (const [width, beside] of [[1280, true], [390, false], [375, false]] as const) {
+    test(`the whole line shows, wrapped in its box, at ${width} px`, async ({ browser }) => {
+      const context = await contextFor(browser, 'mac', { width, height: 900 });
+      const { page } = await openAs(context, 'mac');
+      const code = page.locator('#cmd-mac');
+      await code.evaluate((el, origin) => (el.textContent = el.textContent!.replace(/https?:\/\/[^/\s]+/, origin)), LONG);
+      const fit = await code.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, sh: el.scrollHeight, ch: el.clientHeight }));
+      expect(fit.sw).toBeLessThanOrEqual(fit.cw);
+      expect(fit.sh).toBeLessThanOrEqual(fit.ch);
+      const box = (await code.boundingBox())!;
+      const copy = (await page.locator('[data-copy="cmd-mac"]').boundingBox())!;
+      const card = (await page.locator('#install').boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+      if (beside) {
+        expect(copy.x).toBeGreaterThanOrEqual(box.x + box.width - 1);
+        expect(copy.y).toBeLessThan(box.y + box.height);
+      } else {
+        expect(copy.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
+      }
+      await expectNoSidewaysScroll(page);
+      await context.close();
+    });
+  }
+
   test('every picture on the page loads, the double-click steps included', async ({ browser }) => {
     const context = await contextFor(browser, 'linux');
     const { page } = await openAs(context, 'linux');
