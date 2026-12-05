@@ -9,6 +9,7 @@ import { Bus } from '../../src/protocol/bus.js';
 import { createSession } from '../../src/engine/counter.js';
 import type { CompletionConfig, Mode, OverlayLayout } from '../../src/engine/types.js';
 import { DEFAULT_STYLE } from '../../src/shared/default-style.js';
+import { openStatusFolds } from '../helpers/open-folds';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCK_URL = pathToFileURL(path.resolve(__dirname, '../../dist/dock.html')).href;
@@ -92,6 +93,10 @@ async function fillCoreSetupFields(
 }
 
 test.describe('dock Setup + Presets views', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
   test('create preset via form → Save → appears in Presets list with range/mode/updated', async ({ page }) => {
     const mock = await startMockObs();
     try {

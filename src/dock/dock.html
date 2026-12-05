@@ -1341,6 +1341,236 @@
           position: static;
         }
       }
+      /* ---- T8 part 6: Status as drawn (board "Status"). ---- */
+      .pane-status:not([hidden]) {
+        padding: 0;
+      }
+      .status-root {
+        display: flex;
+        flex-direction: column;
+        min-height: calc(100vh - var(--tab-bar-height, 44px));
+      }
+      .status-summary {
+        margin: 16px 16px 0;
+        padding: 16px;
+        border-radius: 12px;
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        background: #1c2a22;
+        border: 1px solid #23573a;
+      }
+      .status-summary[data-state='warn'] {
+        background: #2e2617;
+        border-color: #5c4a1e;
+      }
+      .status-summary-icon {
+        flex: none;
+        margin-top: 1px;
+        color: #3fcb7e;
+        display: inline-flex;
+      }
+      .status-summary[data-state='warn'] .status-summary-icon {
+        color: #f2c462;
+      }
+      .status-summary .status-icon-warn,
+      .status-summary[data-state='warn'] .status-icon-ok {
+        display: none;
+      }
+      .status-summary[data-state='warn'] .status-icon-warn {
+        display: block;
+      }
+      .status-summary-words {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+      .status-summary-title {
+        font-weight: 700;
+        font-size: 16px;
+        color: #c9f0d8;
+      }
+      .status-summary-line {
+        font-size: 13px;
+        color: #a9cdb7;
+      }
+      .status-summary[data-state='warn'] .status-summary-title {
+        color: #f7e2b2;
+      }
+      .status-summary[data-state='warn'] .status-summary-line {
+        color: #d9c9a3;
+      }
+      .status-checks {
+        list-style: none;
+        margin: 8px 16px 0;
+        padding: 0;
+        gap: 0;
+      }
+      .status-checks .diag-row {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 0;
+        border: 0;
+        border-bottom: 1px solid #2c2d32;
+        border-radius: 0;
+        background: transparent;
+        font-size: 14px;
+      }
+      .status-checks .diag-row[hidden] {
+        display: none;
+      }
+      .diag-row-dot {
+        flex: none;
+        width: 10px;
+        height: 10px;
+        margin-top: 5px;
+        border-radius: 50%;
+        background: #6b6c72;
+      }
+      .status-checks .diag-row[data-state='ok'] .diag-row-dot {
+        background: #3fcb7e;
+      }
+      .status-checks .diag-row[data-state='warn'] .diag-row-dot {
+        background: #f2c462;
+      }
+      .status-checks .diag-row[data-state='fail'] .diag-row-dot {
+        background: #f08a8d;
+      }
+      .status-checks .diag-row .diag-row-text {
+        flex: 1;
+        min-width: 0;
+        color: #f1f1f3;
+      }
+      .status-checks .diag-row[data-state='warn'] .diag-row-text {
+        color: #f7e2b2;
+      }
+      .status-checks .diag-row[data-state='fail'] .diag-row-text {
+        color: #ffc9ca;
+      }
+      .status-checks .diag-row[data-state='neutral'] .diag-row-text {
+        color: #d4d5da;
+      }
+      .status-problem-body {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .status-fix {
+        align-self: flex-start;
+        min-height: 40px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 9px;
+        background: #e9b949;
+        color: #1d1e21;
+        font-weight: 700;
+        font-size: 14px;
+      }
+      .status-fix:disabled {
+        opacity: 0.55;
+      }
+      .status-fold {
+        margin: 0 16px;
+        border-bottom: 1px solid #2c2d32;
+      }
+      .status-checks + .status-fold {
+        margin-top: 16px;
+      }
+      .status-fold-summary {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        min-height: 48px;
+        list-style: none;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .status-fold-summary::-webkit-details-marker {
+        display: none;
+      }
+      .status-fold-summary:focus-visible {
+        outline: 2px solid #e9b949;
+        outline-offset: 2px;
+      }
+      .status-fold-title {
+        flex: none;
+      }
+      .status-fold-value {
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 400;
+        color: #a7a8ae;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .status-fold-value::after {
+        content: ' ›';
+      }
+      .status-fold[open] .status-fold-value::after {
+        content: ' ⌄';
+      }
+      .status-fold-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 0 0 16px;
+      }
+      .status-fold-body .settings-row,
+      .status-fold-body .diag-url-row {
+        margin: 0;
+      }
+      .status-fold-body .diag-log {
+        margin: 0;
+      }
+      .status-sub {
+        font-size: 13px;
+        color: #a7a8ae;
+        margin-top: 4px;
+      }
+      .status-footer {
+        margin-top: auto;
+        padding: 14px 16px 16px;
+        border-top: 1px solid #2c2d32;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .status-copy {
+        min-height: 44px;
+        border: 1px solid #3a3b41;
+        border-radius: 10px;
+        background: #26272b;
+        color: #f1f1f3;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .status-foot-line {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .status-version {
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      .status-reset {
+        min-height: 40px;
+        border: 0;
+        background: transparent;
+        color: #f08a8d;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 0;
+      }
       /* ---- T8: Live tab body (boards "Live, manual", "Live, automatic",
          "not connected", "before a count", "count finished", "jump to a
          number", "in a short dock"). ---- */

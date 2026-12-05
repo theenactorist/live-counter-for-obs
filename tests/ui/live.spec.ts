@@ -5,6 +5,7 @@ import path from 'node:path';
 import { startMockObs, type MockObs } from '../helpers/mock-obsws.js';
 import { createSession } from '../../src/engine/counter.js';
 import { serializeSession } from '../../src/engine/migrate.js';
+import { openStatusFolds } from '../helpers/open-folds';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCK_URL = pathToFileURL(path.resolve(__dirname, '../../dist/dock.html')).href;
@@ -79,6 +80,10 @@ async function openStartAgain(page: Page): Promise<void> {
 }
 
 test.describe('dock Live view', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
   test('counting flow: +1 and -1 update value, progress, and feedback', async ({ page }) => {
     const mock = await startMockObs();
     try {

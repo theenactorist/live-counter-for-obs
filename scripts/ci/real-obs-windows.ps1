@@ -500,7 +500,7 @@ switch ($Step) {
       return
     }
     $before = Get-NewestLog
-    # Remote debugging lets read-dock.mjs read the dock's own Diagnostics rows.
+    # Remote debugging lets read-dock.mjs read the dock's own Status rows.
     $p = Start-Obs @('--remote-debugging-port=9222')
     # On this fresh machine the dock has no saved password, so a WebSocket
     # client that connects and stays is the dock using live-counter-config.js.
@@ -536,7 +536,7 @@ switch ($Step) {
     foreach ($w in $want) { Expect ($seen.ContainsKey($w)) "the OBS log says: $w" }
     $logText = Show-LogLines $logPath ''
     Expect (-not $logText.Contains('code `4009`')) 'no WebSocket client was refused for a wrong password (close code 4009)'
-    Expect $dockOk 'the dock says Connected to OBS and Hotkey bridge connected'
+    Expect $dockOk 'the dock says Connected to OBS and Keys ready'
     Expect $wsUp 'the OBS WebSocket server was listening on port 4455'
     Note "OBS closed: $how"
 

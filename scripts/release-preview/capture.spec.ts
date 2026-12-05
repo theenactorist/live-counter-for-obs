@@ -35,8 +35,9 @@ test('capture the dock and the overlay', async ({ browser }) => {
     await dock.goto(`${DOCK}?wsPort=${mock.port}`);
     await dock.waitForTimeout(1500);
 
-    // Diagnostics: "Add overlay to my scene" puts the overlay in Main.
+    // Status: "Add overlay to my scene" (in its fold) puts the overlay in Main.
     await dock.getByTestId('tab-diagnostics').click();
+    await dock.getByTestId('status-fold-overlay-summary').click();
     await dock.getByTestId('add-overlay').click();
     await dock.getByTestId('add-overlay-confirm').waitFor({ timeout: 8000 });
     const overlayInputs = Array.from(mock.inputs.entries())
@@ -47,8 +48,9 @@ test('capture the dock and the overlay', async ({ browser }) => {
     await dock.getByTestId('tab-setup').click();
     await dock.getByTestId('setup-start').fill('0');
     await dock.getByTestId('setup-finish').fill('50');
-    await dock.getByTestId('setup-mode').selectOption('manual');
+    await dock.getByTestId('setup-mode-manual').click();
     await dock.getByTestId('setup-template').fill('HALLELUJAH × {count}');
+    await dock.getByTestId('setup-fold-look').click();
     await dock.getByTestId('setup-number-size').fill('220');
     await dock.getByTestId('setup-text-size').fill('56');
     await dock.getByTestId('setup-start-session').click();

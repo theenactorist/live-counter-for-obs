@@ -42,14 +42,22 @@ import { startPresetSession } from './start-preset.js';
 import type { BridgeKeyBinding } from '../shared/bridge-contract.js';
 
 // Task 3.2 — General | Inputs | Ui | InputActiveStateChanged |
-// InputShowStateChanged (394249). `Ui` is needed for StudioModeStateChanged
+// InputShowStateChanged (394249); T8 part 6 adds Scenes and SceneItems
+// (394381) so the Status tab's overlay rows refresh when the program scene,
+// the overlay's eye or its scene items change (T6 Q3). `Ui` is needed for StudioModeStateChanged
 // (the LIVE-status tracker's passive studioMode signal); the two
 // Input*StateChanged bits are the ws layer's own push events. Composed from
 // EventSub's named bits (src/protocol/obsws-client.ts), not a magic number,
 // so a future addition/removal of a subscribed event category is visible at
 // the call site instead of silently baked into an opaque integer.
 const EVENT_SUBSCRIPTIONS =
-  EventSub.General | EventSub.Inputs | EventSub.Ui | EventSub.InputActiveStateChanged | EventSub.InputShowStateChanged;
+  EventSub.General |
+  EventSub.Scenes |
+  EventSub.Inputs |
+  EventSub.SceneItems |
+  EventSub.Ui |
+  EventSub.InputActiveStateChanged |
+  EventSub.InputShowStateChanged;
 // Task 3.2 — how often main.ts re-derives the mapped overlay input names
 // (diagnostics.ts's overlaySourceNames()) and hands them to the tracker, on
 // top of the identify-triggered refresh below. Overridable via
@@ -767,6 +775,7 @@ function main(): void {
       bridgeSeenAt: () => bridgeLastSeenAt,
       // T8: the dot on the Status tab while Status has something to check.
       onChecksChange: (toCheck) => setStatusDot(toCheck),
+      keyHint: (): string | null => plusHint(reportedPlusKey, platform),
       onAir,
       ...diagnosticsOpts,
     });

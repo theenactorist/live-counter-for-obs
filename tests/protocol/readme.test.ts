@@ -69,12 +69,12 @@ describe('README.md', () => {
     expect(text).not.toContain('dist/');
   });
 
-  it('password step names Show Connect Info, the Live tab\'s Connect card, and Diagnostics as the alternative', () => {
+  it('password step names Show Connect Info, the Live tab\'s Connect card, and the Status tab as the alternative', () => {
     const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## Install by hand');
     expect(section).toContain('Show Connect Info');
     expect(section).toContain('Live tab');
     expect(section).toContain('Connect to OBS');
-    expect(section).toContain('Diagnostics');
+    expect(section).toContain('Status');
   });
 
   // Checklist B2: inside OBS's dock the clipboard read can hang, so Paste
@@ -129,7 +129,7 @@ describe('README.md', () => {
   it('If you move or rename the folder re-adds the dock, fixes the overlay address, and re-adds the script', () => {
     const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## If you move or rename the folder');
     expect(section).toContain('Custom Browser Docks');
-    expect(section).toContain('Fix overlay settings');
+    expect(section).toContain('Fix the overlay');
     expect(section).toContain('counter-hotkeys.lua');
   });
 

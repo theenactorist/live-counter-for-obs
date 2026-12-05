@@ -7,6 +7,7 @@ import { ObsWsClient } from '../../src/protocol/obsws-client.js';
 import { Bus } from '../../src/protocol/bus.js';
 import { VERSION } from '../../src/shared/version.js';
 import { BRIDGE_CHANNEL_INPUT, BRIDGE_SETTINGS_KEY } from '../../src/shared/bridge-contract.js';
+import { openStatusFolds } from '../helpers/open-folds';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCK_URL = pathToFileURL(path.resolve(__dirname, '../../dist/dock.html')).href;
@@ -78,6 +79,10 @@ async function connectTestBus(port: number): Promise<{ bus: Bus; close: () => vo
 }
 
 test.describe('Diagnostics view', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
   // T8 part 4: Reset everything keeps its own confirm (it wipes data), and
   // on air that confirm also says what viewers will see.
   test('Reset everything on air: its confirm adds what viewers will see; off air it does not', async ({ page }) => {
@@ -129,7 +134,7 @@ test.describe('Diagnostics view', () => {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
       await expect(page.getByTestId('diag-row-storage')).toHaveAttribute('data-state', 'ok');
-      await expect(page.getByTestId('diag-row-storage')).toContainText('writable');
+      await expect(page.getByTestId('diag-row-storage')).toContainText('Count saved on this computer');
     } finally {
       await mock.close();
     }
@@ -168,7 +173,7 @@ test.describe('Diagnostics view', () => {
       const row = page.getByTestId('diag-row-ws');
       await expect(row).toHaveAttribute('data-state', 'fail', { timeout: 5000 });
       await expect(row).toContainText('Show Connect Info');
-      await expect(row).toContainText('Settings below');
+      await expect(row).toContainText('Connection settings below');
     } finally {
       await mock.close();
     }
@@ -186,13 +191,13 @@ test.describe('Diagnostics view', () => {
 
       const row = page.getByTestId('diag-row-overlay');
       await expect(row).toHaveAttribute('data-state', 'warn', { timeout: 3000 });
-      await expect(row).toContainText('Overlay not seen');
+      await expect(row).toContainText('The overlay hasn’t answered');
 
       const { bus, close } = await connectTestBus(mock.port);
       try {
         await bus.send('hello', {});
         await expect(row).toHaveAttribute('data-state', 'ok', { timeout: 1000 });
-        await expect(row).toContainText('Overlay connected');
+        await expect(row).toContainText('The overlay is connected');
       } finally {
         close();
       }
@@ -234,7 +239,7 @@ test.describe('Diagnostics view', () => {
     await expect(page.getByTestId('diag-row-ws')).toHaveAttribute('data-state', 'fail', { timeout: 5000 });
     const row = page.getByTestId('diag-row-hotkeys');
     await expect(row).toHaveAttribute('data-state', 'warn');
-    await expect(row).toContainText('Keyboard shortcuts need the OBS connection above');
+    await expect(row).toContainText('The keys need the OBS connection');
     await expect(row).not.toContainText('counter-hotkeys.lua');
   });
 
@@ -253,10 +258,10 @@ test.describe('Diagnostics view', () => {
 
       injectBridgePayload(mock, 'hello', 'hb-1');
       await expect(row).toHaveAttribute('data-state', 'ok', { timeout: 1000 });
-      await expect(row).toContainText('Hotkey bridge connected');
+      await expect(row).toContainText('Keys ready');
 
       await expect(row).toHaveAttribute('data-state', 'warn', { timeout: 3000 });
-      await expect(row).toContainText('Hotkey bridge silent');
+      await expect(row).toContainText('The keys have gone quiet');
     } finally {
       await mock.close();
     }
@@ -523,7 +528,7 @@ test.describe('Diagnostics view', () => {
 
       const row = page.getByTestId('diag-row-storage');
       await expect(row).toHaveAttribute('data-state', 'fail');
-      await expect(row).toContainText('write failed');
+      await expect(row).toContainText('won’t let the panel save');
     } finally {
       await mock.close();
     }
@@ -773,7 +778,7 @@ test.describe('Diagnostics view', () => {
       await page.getByTestId('add-overlay').click();
       await expect(page.getByTestId('add-overlay-confirm')).toBeVisible({ timeout: 5000 });
       expect(mock.requestLog.filter((t) => t === 'CreateInput')).toHaveLength(1);
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings');
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay');
 
       await page.getByTestId('add-overlay').click();
       // Nothing has gone out yet — the confirmation names the input and the
@@ -810,7 +815,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       await page.getByTestId('add-overlay').click();
       await expect(page.getByTestId('add-overlay-fix-confirm')).toBeVisible();
@@ -831,7 +836,7 @@ test.describe('Diagnostics view', () => {
   // to my scene", so the operator who had already added the source by hand
   // was promised an addition and got a reconfiguration.
 
-  test('add-overlay: a pre-existing overlay in the program scene makes the button read "Fix overlay settings" before any click', async ({
+  test('add-overlay: a pre-existing overlay in the program scene makes the button read "Fix the overlay" before any click', async ({
     page,
   }) => {
     const mock = await startMockObs({
@@ -847,7 +852,7 @@ test.describe('Diagnostics view', () => {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
 
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       // Detection is by SETTINGS URL, not by name — a hand-added source under
       // any name is still found.
       await expect(page.getByTestId('add-overlay')).toBeEnabled();
@@ -929,7 +934,7 @@ test.describe('Diagnostics view', () => {
       await page.getByTestId('add-overlay').click();
       await expect(page.getByTestId('add-overlay-confirm')).toBeVisible({ timeout: 5000 });
 
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings');
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay');
       await expect(page.getByTestId('add-overlay-note')).toBeHidden();
       expect(mock.requestLog.filter((t) => t === 'CreateInput')).toHaveLength(0);
     } finally {
@@ -956,7 +961,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       // Arms the failure for the NEXT scan, then forces one by re-activating
       // the tab — deterministic about WHICH scan sees it, unlike arming it
@@ -975,7 +980,7 @@ test.describe('Diagnostics view', () => {
       // The retry re-scans cleanly (the forced failure is one-shot) and lands
       // on the truthful verdict.
       await page.getByTestId('add-overlay-retry').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       await expect(page.getByTestId('add-overlay-retry')).toBeHidden();
     } finally {
       await mock.close();
@@ -1175,7 +1180,7 @@ test.describe('Diagnostics view', () => {
       // the shared scan has relabelled it to the Fix path, so this click
       // opens the confirmation rather than mutating anything — a strictly
       // stronger outcome than before for the same operator sequence.
-      await expect(mirrorBtn).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(mirrorBtn).toHaveText('Fix the overlay', { timeout: 5000 });
       await mirrorBtn.click({ timeout: 5000 });
       await expect(page.getByTestId('live-add-overlay-fix-confirm')).toBeVisible({ timeout: 5000 });
 
@@ -1661,7 +1666,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       const issues = page.getByTestId('add-overlay-settings-issues');
       await expect(issues).toBeVisible();
@@ -1701,7 +1706,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       const issues = page.getByTestId('add-overlay-settings-issues');
       await expect(issues).toBeVisible();
@@ -1725,7 +1730,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       await expect(page.getByTestId('add-overlay-settings-issues')).toBeHidden();
     } finally {
@@ -1752,7 +1757,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mockLow.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       const issues = page.getByTestId('add-overlay-settings-issues');
       await expect(issues).toBeVisible();
       await expect(issues).toContainText('fps 15, expected 30 or higher');
@@ -1778,7 +1783,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mockOk.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       await expect(page.getByTestId('add-overlay-settings-issues')).toBeHidden();
     } finally {
       await mockOk.close();
@@ -1797,7 +1802,7 @@ test.describe('Diagnostics view', () => {
     });
     try {
       await openDock(page, { port: mock.port, devhook: false });
-      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       await expect(page.getByTestId('live-add-overlay-settings-issues')).toContainText('width 1280, expected 1920');
     } finally {
       await mock.close();
@@ -1820,10 +1825,10 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       await expect(page.getByTestId('add-overlay-eye-off')).toBeVisible();
-      await expect(page.getByTestId('add-overlay-eye-off')).toContainText("eye is off in this scene");
+      await expect(page.getByTestId('add-overlay-eye-off')).toContainText('hidden in this scene. Click the eye');
     } finally {
       await mock.close();
     }
@@ -1842,7 +1847,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       await expect(page.getByTestId('add-overlay-eye-off')).toBeHidden();
     } finally {
@@ -1876,7 +1881,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mockTwo.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       const warning = page.getByTestId('add-overlay-multi-source');
       await expect(warning).toBeVisible();
@@ -1900,7 +1905,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mockOne.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       await expect(page.getByTestId('add-overlay-multi-source')).toBeHidden();
     } finally {
       await mockOne.close();
@@ -1928,7 +1933,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mockWithPw.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       await page.getByTestId('add-overlay').click();
       const fixConfirm = page.getByTestId('add-overlay-fix-confirm');
@@ -1951,7 +1956,7 @@ test.describe('Diagnostics view', () => {
     try {
       await openDock(page, { port: mockClean.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
       await page.getByTestId('add-overlay').click();
       const fixConfirm = page.getByTestId('add-overlay-fix-confirm');
@@ -1969,6 +1974,10 @@ test.describe('Diagnostics view', () => {
 // folder. The note sits in its own slot in both views, apart from the
 // "Overlay not rendering" banner and the scan-failed error.
 test.describe('overlay address check (T2)', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
   function oldCopyMock(): Promise<MockObs> {
     return startMockObs({
       inputs: [
@@ -1991,13 +2000,13 @@ test.describe('overlay address check (T2)', () => {
       await openDock(page, { port: mock.port, devhook: false });
 
       // Live (no session): the note sits under the Fix button.
-      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       await expect(page.getByTestId('live-add-overlay-old-copy')).toHaveText(
         'The overlay points at an old copy of Live Counter.',
       );
 
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings');
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay');
       await expect(page.getByTestId('add-overlay-old-copy')).toBeVisible();
       await expect(page.getByTestId('add-overlay-old-copy')).toHaveText('The overlay points at an old copy of Live Counter.');
       // Its own slot: the size is right here, so no settings issue shows.
@@ -2033,7 +2042,7 @@ test.describe('overlay address check (T2)', () => {
       expect(String(mock.inputs.get('Live Counter Overlay')?.inputSettings.url)).toBe(newAddress);
 
       await page.getByTestId('tab-live').click();
-      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix overlay settings');
+      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix the overlay');
       await expect(page.getByTestId('live-add-overlay-old-copy')).toHaveCount(0);
     } finally {
       await mock.close();
@@ -2052,10 +2061,10 @@ test.describe('overlay address check (T2)', () => {
     });
     try {
       await openDock(page, { port: mock.port, devhook: false });
-      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       await expect(page.getByTestId('live-add-overlay-old-copy')).toHaveCount(0);
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings');
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay');
       await expect(page.getByTestId('add-overlay-old-copy')).toBeHidden();
     } finally {
       await mock.close();
@@ -2067,7 +2076,12 @@ test.describe('overlay address check (T2)', () => {
 // warning colour and a mark), in Diagnostics and on the Live tab; helper
 // notes stay neutral grey.
 test.describe('warning notes (T4a)', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
   const WARN_COLOR = 'rgb(255, 214, 153)'; // #ffd699, as .banner-warn
+  const STATUS_WARN_COLOR = 'rgb(247, 226, 178)'; // #f7e2b2, the board's warning words
   const HELPER_COLOR = 'rgb(167, 168, 174)'; // #a7a8ae (T8 palette) // #a0a0a0, .diag-note
 
   test('old copy, settings, eye off and multi-source notes use the warning style; the URL note does not', async ({
@@ -2093,7 +2107,7 @@ test.describe('warning notes (T4a)', () => {
       await openDock(page, { port: mock.port, devhook: false });
       const warnIds = ['old-copy', 'settings-issues', 'eye-off', 'multi-source'];
 
-      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix overlay settings', { timeout: 5000 });
+      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       for (const id of warnIds) {
         const note = page.getByTestId(`live-add-overlay-${id}`);
         await expect(note).toBeVisible();
@@ -2101,20 +2115,24 @@ test.describe('warning notes (T4a)', () => {
         await expect(note).toHaveCSS('color', WARN_COLOR);
       }
 
+      // T8 part 6: on the Status tab each one is a check row of its own,
+      // with the amber dot and warning words, and counts as a thing to check.
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix overlay settings');
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay');
       for (const id of warnIds) {
         const note = page.getByTestId(`add-overlay-${id}`);
         await expect(note).toBeVisible();
-        await expect(note).toHaveClass(/\bdiag-note-warn\b/);
-        await expect(note).toHaveCSS('color', WARN_COLOR);
-        // The mark is drawn, not typed: it never reaches the note's text.
-        const mark = await note.evaluate((n) => {
-          const before = getComputedStyle(n, '::before');
-          return before.maskImage || before.webkitMaskImage;
-        });
-        expect(mark).toContain('data:image/svg+xml');
+        const row = page.locator('li.diag-row', { has: note });
+        await expect(row).toHaveAttribute('data-state', 'warn');
+        await expect(note).toHaveCSS('color', STATUS_WARN_COLOR);
+        await expect(row.locator('.diag-row-dot')).toHaveCSS('background-color', 'rgb(242, 196, 98)');
       }
+      await expect(page.getByTestId('status-summary')).toHaveAttribute('data-state', 'warn');
+      await expect(page.getByTestId('status-summary-line')).toHaveText('Counting works. Fix the overlay before you go live.');
+      // The fix sits in the first row it can fix.
+      await expect(page.locator('li.diag-row', { has: page.getByTestId('add-overlay-old-copy') }).getByTestId('status-overlay-fix')).toHaveText(
+        'Fix the overlay',
+      );
       await expect(page.getByTestId('add-overlay-old-copy')).toHaveText('The overlay points at an old copy of Live Counter.');
 
       const urlNote = page.getByTestId('add-overlay-url-note');
@@ -2122,6 +2140,135 @@ test.describe('warning notes (T4a)', () => {
       await expect(urlNote).toHaveCSS('color', HELPER_COLOR);
     } finally {
       await mock.close();
+    }
+  });
+});
+
+// --- T8 part 6: the Status tab as drawn -----------------------------------
+test.describe('Status tab (T8 part 6)', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
+  const goodOverlay = {
+    inputName: 'Live Counter Overlay',
+    inputKind: 'browser_source',
+    inputSettings: { url: OVERLAY_SOURCE_URL, width: 1920, height: 1080 },
+  };
+
+  test('all good: the summary says so in one plain line', async ({ page }) => {
+    const mock = await startMockObs({ inputs: [goodOverlay] });
+    try {
+      await openDock(page, { port: mock.port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
+      await expect(page.getByTestId('status-summary')).toHaveAttribute('data-state', 'ok');
+      await expect(page.getByTestId('status-summary-title')).toHaveText('All good');
+      await expect(page.getByTestId('status-summary-line')).toHaveText('Counting, the overlay and the keys are ready.');
+      await expect(page.getByTestId('diag-row-ws')).toHaveText('Connected to OBS');
+      await expect(page.getByTestId('diag-row-storage')).toHaveText('Count saved on this computer');
+      await expect(page.getByTestId('status-overlay-fix')).toBeHidden();
+      await expect(page.getByTestId('status-fold-overlay-summary')).toContainText('In Scene');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test('not connected: "2 things to check", and the line says counting still works', async ({ page }) => {
+    const mock = await startMockObs();
+    const port = mock.port;
+    await mock.close();
+    await openDock(page, { port, devhook: false });
+    await page.getByTestId('tab-diagnostics').click();
+    await expect(page.getByTestId('status-summary-title')).toHaveText('2 things to check');
+    await expect(page.getByTestId('status-summary-line')).toHaveText('Counting works. Connect to OBS for the keys and LIVE.');
+    await expect(page.getByTestId('tab-diagnostics')).toHaveAttribute('aria-label', 'Status, 2 things to check');
+  });
+
+  test('no overlay in the scene: its row offers Add overlay to my scene, which adds it', async ({ page }) => {
+    const mock = await startMockObs();
+    try {
+      await openDock(page, { port: mock.port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('status-overlay-missing')).toHaveText('The overlay isn’t in this scene yet.', { timeout: 5000 });
+      const fix = page.getByTestId('status-overlay-fix');
+      await expect(fix).toHaveText('Add overlay to my scene');
+      await expect(page.getByTestId('status-summary-title')).toHaveText('1 thing to check');
+      await fix.click();
+      await expect(page.getByTestId('add-overlay-confirm')).toContainText('Overlay added to Scene');
+      await expect(page.getByTestId('status-overlay-missing')).toBeHidden();
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test('the overlay rows refresh by themselves when OBS says its eye or settings changed (T6 Q3)', async ({ page }) => {
+    const mock = await startMockObs({ inputs: [goodOverlay] });
+    try {
+      await openDock(page, { port: mock.port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
+      await expect(page.getByTestId('add-overlay-eye-off')).toBeHidden();
+
+      // The eye goes off in OBS: no Check again, no tab switch.
+      const item = mock.sceneItems.get('Scene')!.find((i) => i.sourceName === 'Live Counter Overlay')!;
+      item.sceneItemEnabled = false;
+      mock.injectEvent('SceneItemEnableStateChanged', { sceneName: 'Scene', sceneItemId: item.sceneItemId, sceneItemEnabled: false });
+      await expect(page.getByTestId('add-overlay-eye-off')).toBeVisible({ timeout: 3000 });
+      await expect(page.getByTestId('status-summary-title')).toHaveText('1 thing to check');
+
+      // Its width changes in OBS.
+      mock.inputs.get('Live Counter Overlay')!.inputSettings.width = 1280;
+      mock.injectEvent('InputSettingsChanged', { inputName: 'Live Counter Overlay', inputSettings: { width: 1280 } });
+      await expect(page.getByTestId('add-overlay-settings-issues')).toContainText('width 1280, expected 1920', { timeout: 3000 });
+      await expect(page.getByTestId('status-summary-title')).toHaveText('2 things to check');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test('a key press on the command channel does not rescan the scene', async ({ page }) => {
+    const mock = await startMockObs({ inputs: [goodOverlay] });
+    try {
+      await openDock(page, { port: mock.port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
+      await page.waitForTimeout(500);
+      const before = mock.requestLog.filter((r) => r === 'GetInputList').length;
+      for (let i = 0; i < 5; i++) {
+        mock.injectEvent('InputSettingsChanged', { inputName: 'LiveCounterCommandChannel', inputSettings: { text: `{"n":${i}}` } });
+      }
+      await page.waitForTimeout(800);
+      expect(mock.requestLog.filter((r) => r === 'GetInputList').length).toBe(before);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test('the folds start closed, say what they hold, and stay as left', async ({ browser }) => {
+    // A context without the open-folds seed.
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const mock = await startMockObs({ inputs: [goodOverlay] });
+    try {
+      await openDock(page, { port: mock.port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('settings-port')).toBeHidden();
+      await expect(page.getByTestId('diag-log')).toBeHidden();
+      await expect(page.getByTestId('status-fold-connection-summary')).toContainText(`Port ${mock.port}`);
+      await expect(page.getByTestId('status-fold-overlay-summary')).toContainText('In Scene', { timeout: 5000 });
+      await page.getByTestId('status-fold-connection-summary').click();
+      await expect(page.getByTestId('settings-port')).toBeVisible();
+      await page.reload();
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('settings-port')).toBeVisible();
+      await expect(page.getByTestId('diag-log')).toBeHidden();
+      // Copy details and Reset everything stay out of the folds.
+      await expect(page.getByTestId('diag-copy-log')).toHaveText('Copy details for someone helping you');
+      await expect(page.getByTestId('diag-reset-all')).toBeVisible();
+    } finally {
+      await mock.close();
+      await context.close();
     }
   });
 });

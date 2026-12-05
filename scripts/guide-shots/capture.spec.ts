@@ -64,6 +64,9 @@ test('capture guide screenshots', async ({ browser }) => {
     });
     await dock.getByTestId('tab-diagnostics').click();
     await dock.waitForTimeout(2500);
+    // T8 part 6: Connection settings and Add the overlay are folds on Status.
+    await dock.getByTestId('status-fold-connection-summary').click();
+    await dock.getByTestId('status-fold-overlay-summary').click();
     const password = dock.getByTestId('settings-password');
     if (await password.count()) await password.fill('example-password');
     const port = dock.getByTestId('settings-port');
