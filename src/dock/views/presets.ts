@@ -31,7 +31,6 @@ import type { SessionController } from '../controller.js';
 import type { DockStorage } from '../../protocol/persistence.js';
 import { generateNonce } from '../../protocol/bus.js';
 import { loadPresets as engineLoadPresets, serializePresets } from '../../engine/migrate.js';
-import { CLIPBOARD_BLOCKED_TEXT, readClipboardText } from '../clipboard-keys.js';
 import { el, button, captureFocus, restoreFocus } from './dom.js';
 
 export interface PresetsViewHandle {
@@ -47,6 +46,8 @@ export interface MountPresetsViewOptions {
   storage: DockStorage;
   onLoadPreset: (preset: Preset) => void;
   onSessionStarted: () => void;
+  /** T8 part 5: "+ New" opens Setup with a fresh form. */
+  onNewPreset?: () => void;
 }
 
 interface ReplaceConfirmState {
@@ -65,16 +66,10 @@ interface PresetsUiState {
   replaceConfirm: ReplaceConfirmState | null;
   exportFeedback: string | null;
   exportError: string | null;
-  exportFallbackText: string | null;
-  importOpen: boolean;
-  importText: string;
   importError: string | null;
   importFeedback: string | null;
-  // Task 2.10, item 4 — distinct from importError (a validation problem with
-  // pasted CONTENT): this is a clipboard-READ problem, shown next to
-  // import-paste rather than folded into the Apply-time importError so a
-  // failed paste doesn't read as "your JSON was invalid."
-  importPasteError: string | null;
+  /** T8 part 5: the row whose ⋯ menu is open. */
+  menuOpenId: string | null;
 }
 
 // Task 2.9 — export/import via clipboard. The envelope shape is deliberately
@@ -102,8 +97,10 @@ function isPresetExportEnvelope(x: unknown): x is PresetExportEnvelope {
   );
 }
 
-const EXPORT_CONFIRM_MS = 2000;
-const IMPORT_CONFIRM_MS = 2000;
+const EXPORT_CONFIRM_MS = 4000;
+/** T8 part 5: the file "Save presets to a file" writes. */
+export const PRESETS_FILE_NAME = 'live-counter-presets.json';
+const IMPORT_CONFIRM_MS = 4000;
 
 // Idempotent, batch-aware uniqueness: try the base title, then " (imported)",
 // then " (imported 2)", " (imported 3)", ... until `seen` no longer has a
@@ -132,12 +129,9 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
     replaceConfirm: null,
     exportFeedback: null,
     exportError: null,
-    exportFallbackText: null,
-    importOpen: false,
-    importText: '',
     importError: null,
     importFeedback: null,
-    importPasteError: null,
+    menuOpenId: null,
   };
 
   let exportConfirmTimer: ReturnType<typeof setTimeout> | null = null;
@@ -223,14 +217,14 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
     render();
   }
 
-  // --- Task 2.9: export/import via clipboard ---------------------------
-  // Clipboard is the transport (no file-picker dependency — OBS's embedded
-  // CEF docks make native file dialogs awkward at best). Export always
-  // re-fetches presets fresh from storage, same reasoning as onDuplicate/
-  // onDelete above: this view's own `ui.presets` cache may be stale.
+  // T8 part 5 (Backlog B1): Save presets to a file. Paste is blocked inside
+  // OBS, so moving presets to another computer goes through a file: the
+  // same { app, kind, v, exportedAt, presets } envelope the old clipboard
+  // export wrote.
   async function onExport(): Promise<void> {
     ui.exportError = null;
-    ui.exportFallbackText = null;
+    ui.importError = null;
+    ui.importFeedback = null;
     const outcome = await opts.storage.loadPresets();
     if (destroyed) return;
     const presets = outcome.value ?? [];
@@ -241,29 +235,22 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
       exportedAt: new Date().toISOString(),
       presets,
     };
-    const json = JSON.stringify(envelope);
-    let clipboardFailed = false;
+    const json = JSON.stringify(envelope, null, 2);
     try {
-      await navigator.clipboard.writeText(json);
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      const a = el('a', { href: url, download: PRESETS_FILE_NAME }) as HTMLAnchorElement;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch {
-      clipboardFailed = true;
-    }
-    if (destroyed) return;
-    if (clipboardFailed) {
-      // Clipboard permission denied/unavailable. Unlike diagnostics.ts's
-      // copyText() (whose readonly <input> the operator can already
-      // select+copy manually on failure), this envelope has no other visible
-      // home yet — it only exists as this in-memory string — so silently
-      // doing nothing here would strand it. Surface a visible error AND a
-      // readonly fallback textarea with the full JSON so a manual
-      // select-all-copy still works.
-      ui.exportError = 'Copy failed. Select the text below and copy it manually.';
-      ui.exportFallbackText = json;
+      ui.exportError = 'Could not save the file.';
       render();
       return;
     }
     if (exportConfirmTimer !== null) clearTimeout(exportConfirmTimer);
-    ui.exportFeedback = `${presets.length} presets copied`;
+    ui.exportFeedback = `${presets.length} ${presets.length === 1 ? 'preset' : 'presets'} saved to ${PRESETS_FILE_NAME}`;
     render();
     exportConfirmTimer = setTimeout(() => {
       ui.exportFeedback = null;
@@ -272,40 +259,51 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
     }, EXPORT_CONFIRM_MS);
   }
 
+  // T8 part 5: Open a file. Reads the chosen file and adds its presets.
+  async function onImportFile(file: File): Promise<void> {
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      if (destroyed) return;
+      ui.importError = 'Could not read that file.';
+      ui.importFeedback = null;
+      render();
+      return;
+    }
+    if (destroyed) return;
+    await onImportApply(text);
+  }
+
   // Import is all-or-nothing: the WHOLE pasted array is routed through the
   // exact same validation/migration pipeline every other persisted preset
   // goes through (serializePresets + the engine's loadPresets — the same
   // function DockStorage.loadPresets calls) before a single byte is written.
   // One invalid preset anywhere in the batch rejects the entire import;
   // nothing partial is ever saved.
-  async function onImportApply(): Promise<void> {
+  async function onImportApply(text: string): Promise<void> {
     ui.importError = null;
     ui.importFeedback = null;
-    // Review fix: Apply is a success/apply-handler moment too — a stale
-    // "Paste is blocked" hint left over from an earlier failed paste must
-    // not keep showing once the operator has typed the JSON in by hand and
-    // successfully applied it (it would otherwise misleadingly imply the
-    // paste — or the import — had failed).
-    ui.importPasteError = null;
+    ui.exportFeedback = null;
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(ui.importText);
+      parsed = JSON.parse(text);
     } catch {
-      ui.importError = 'Could not parse. The pasted text is not valid JSON.';
+      ui.importError = 'That file is not a Live Counter presets file.';
       render();
       return;
     }
 
     if (!isPresetExportEnvelope(parsed)) {
-      ui.importError = 'Not a Live Counter preset export.';
+      ui.importError = 'That file is not a Live Counter presets file.';
       render();
       return;
     }
 
     const loadResult = engineLoadPresets(serializePresets(parsed.presets as Preset[]));
     if (!loadResult.ok) {
-      ui.importError = 'This export contains one or more invalid presets, so nothing was imported.';
+      ui.importError = 'One or more presets in that file are not valid, so nothing was added.';
       render();
       return;
     }
@@ -328,10 +326,9 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
     const next = [...existing, ...imported];
     opts.storage.savePresets(next);
     ui.presets = next;
-    ui.importText = '';
 
     if (importConfirmTimer !== null) clearTimeout(importConfirmTimer);
-    ui.importFeedback = `${imported.length} presets imported`;
+    ui.importFeedback = `${imported.length} ${imported.length === 1 ? 'preset' : 'presets'} added from the file`;
     render();
     importConfirmTimer = setTimeout(() => {
       ui.importFeedback = null;
@@ -357,44 +354,64 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
     return box;
   }
 
-  function renderRow(preset: Preset): HTMLElement {
-    const row = el('div', { 'data-testid': 'preset-row', class: 'list-row' });
-    row.appendChild(el('div', { class: 'list-row-title' }, preset.title));
-    // Task 2.14 (operator: "no use for description") — descriptions no
-    // longer render anywhere in this list. `Preset.description` stays in
-    // the type/schema for compatibility (export/import still carries an
-    // older preset's description through untouched), it just never reaches
-    // the screen.
-    row.appendChild(
-      el(
-        'div',
-        { class: 'list-row-meta' },
-        `${preset.startValue}→${preset.finishValue}, ${preset.mode}. Updated ${new Date(preset.updatedAt).toLocaleString()}`,
-      ),
-    );
+  // T8 part 5 (board "Presets"): name, what it says (gold), the range and
+  // mode, then Start (Running for the preset the count came from: it still
+  // offers Restart or Keep) and ⋯ with Edit, Duplicate and Delete.
+  function presetDetail(p: Preset): string {
+    const base = `${p.startValue} to ${p.finishValue}, ${p.mode}`;
+    if (p.mode !== 'automatic') return base;
+    return `${base}, 1 every ${p.intervalSeconds} s`;
+  }
 
-    const actions = el('div', { class: 'btn-row' });
-    const load = button('preset-load', 'Load');
-    load.addEventListener('click', () => opts.onLoadPreset(preset));
-    actions.appendChild(load);
+  function renderRow(preset: Preset, runningId: string | null): HTMLElement {
+    const row = el('li', { 'data-testid': 'preset-row', class: 'preset-row' });
+    const line = el('div', { class: 'preset-line' });
+    const words = el('div', { class: 'preset-words' });
+    words.appendChild(el('span', { class: 'list-row-title preset-name' }, preset.title));
+    const t = preset.template ?? '';
+    if (t.trim() !== '') words.appendChild(el('span', { class: 'preset-label', 'data-testid': 'preset-label' }, t));
+    // Task 2.14: descriptions never render here (kept in the schema only).
+    words.appendChild(el('span', { class: 'list-row-meta preset-detail' }, presetDetail(preset)));
+    line.appendChild(words);
 
-    const start = button('preset-start', 'Start');
-    start.addEventListener('click', () => onPresetStart(preset));
-    actions.appendChild(start);
-
-    const dup = button('preset-duplicate', 'Duplicate');
-    dup.addEventListener('click', () => {
-      void onDuplicate(preset);
+    const running = runningId === preset.id;
+    const start = button('preset-start', running ? 'Running' : 'Start', {
+      extraClass: running ? 'preset-go preset-running' : 'preset-go',
     });
-    actions.appendChild(dup);
+    start.addEventListener('click', () => onPresetStart(preset));
+    line.appendChild(start);
 
-    const del = button('preset-delete', 'Delete', { extraClass: 'danger' });
-    del.addEventListener('click', () => {
-      ui.deleteConfirmId = preset.id;
+    const more = button('preset-more', '⋯', { extraClass: 'preset-more' });
+    more.setAttribute('aria-label', `More for ${preset.title}`);
+    more.setAttribute('aria-expanded', String(ui.menuOpenId === preset.id));
+    more.addEventListener('click', () => {
+      ui.menuOpenId = ui.menuOpenId === preset.id ? null : preset.id;
       render();
     });
-    actions.appendChild(del);
-    row.appendChild(actions);
+    line.appendChild(more);
+    row.appendChild(line);
+
+    if (ui.menuOpenId === preset.id) {
+      const menu = el('div', { class: 'preset-menu', role: 'group', 'aria-label': `${preset.title} actions` });
+      const load = button('preset-load', 'Edit', { extraClass: 'preset-menu-item' });
+      load.addEventListener('click', () => {
+        ui.menuOpenId = null;
+        opts.onLoadPreset(preset);
+      });
+      const dup = button('preset-duplicate', 'Duplicate', { extraClass: 'preset-menu-item' });
+      dup.addEventListener('click', () => {
+        ui.menuOpenId = null;
+        void onDuplicate(preset);
+      });
+      const del = button('preset-delete', 'Delete', { extraClass: 'preset-menu-item preset-menu-danger' });
+      del.addEventListener('click', () => {
+        ui.menuOpenId = null;
+        ui.deleteConfirmId = preset.id;
+        render();
+      });
+      menu.append(load, dup, del);
+      row.appendChild(menu);
+    }
 
     if (ui.deleteConfirmId === preset.id) row.appendChild(renderDeleteConfirm(preset));
 
@@ -452,119 +469,20 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
     return box;
   }
 
-  // OBS's Custom Browser Dock never delivers Cmd/Ctrl+V to page content, so
-  // this is the operator's only way to get a copied export envelope into the
-  // textarea at all. On rejection (permission denied/unavailable), a read
-  // that never settles (B2: OBS's own dock, cut off by readClipboardText()'s
-  // timeout) or an empty read, the textarea is left completely untouched and
-  // an inline hint takes over — never a silent no-op an operator could
-  // mistake for "it worked."
-  async function onImportPaste(): Promise<void> {
-    ui.importPasteError = null;
-    const text = await readClipboardText();
-    // Same guard as onExport/onDelete/onDuplicate above: a tab switch (or
-    // settings-save reconnect) mid-await must not repaint this torn-down
-    // mount over its replacement.
-    if (destroyed) return;
-    if (text === null || text.length === 0) {
-      ui.importPasteError = CLIPBOARD_BLOCKED_TEXT;
-      render();
-      return;
-    }
-    // Same mechanism as diagnostics.ts's settings-paste (Minor, review fix):
-    // set the real DOM value and dispatch a bubbling 'input' event so the
-    // textarea's own listener below — not a second code path — updates
-    // ui.importText. render() still runs unconditionally afterward: it's
-    // what actually repaints away any import-paste-error banner still on
-    // screen from an earlier failed attempt (ui.importPasteError is already
-    // reset above by the time the dispatched event reaches the listener, so
-    // the listener's own guard won't fire a render on its own here).
-    const textarea = container.querySelector<HTMLTextAreaElement>('[data-testid="import-textarea"]');
-    if (textarea) {
-      textarea.value = text;
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    } else {
-      ui.importText = text;
-    }
-    render();
-  }
-
-  function renderImportPanel(): HTMLElement {
-    const box = el('div', { 'data-testid': 'import-panel', class: 'import-panel' });
-    box.appendChild(el('div', { class: 'form-label' }, 'Paste an exported preset list, then Apply.'));
-
-    const textareaRow = el('div', { class: 'import-textarea-row' });
-    const textarea = el('textarea', { 'data-testid': 'import-textarea', rows: '6' }) as HTMLTextAreaElement;
-    textarea.value = ui.importText;
-    textarea.addEventListener('input', () => {
-      ui.importText = textarea.value;
-      // Review fix: the operator typing here IS them acting on a stale
-      // "Paste is blocked" hint — it must disappear immediately, not
-      // linger until Apply (or a subsequent Paste click) resets it. Guarded
-      // so a normal keystroke (no error showing) doesn't force an extra
-      // full rebuild.
-      if (ui.importPasteError !== null) {
-        ui.importPasteError = null;
-        render();
-      }
-    });
-    textareaRow.appendChild(textarea);
-
-    const paste = button('import-paste', 'Paste');
-    paste.addEventListener('click', () => {
-      void onImportPaste();
-    });
-    textareaRow.appendChild(paste);
-    box.appendChild(textareaRow);
-
-    if (ui.importPasteError) {
-      box.appendChild(el('div', { 'data-testid': 'import-paste-error', class: 'field-error' }, ui.importPasteError));
-    }
-    if (ui.importError) {
-      box.appendChild(el('div', { 'data-testid': 'import-error', class: 'field-error' }, ui.importError));
-    }
-    if (ui.importFeedback) {
-      box.appendChild(el('div', { 'data-testid': 'import-confirm', class: 'copy-confirm' }, ui.importFeedback));
-    }
-
-    const actions = el('div', { class: 'btn-row' });
-    const apply = button('import-apply', 'Apply');
-    apply.addEventListener('click', () => {
-      void onImportApply();
-    });
-    actions.appendChild(apply);
-
-    const cancel = button('import-cancel', 'Cancel');
-    cancel.addEventListener('click', () => {
-      if (importConfirmTimer !== null) {
-        clearTimeout(importConfirmTimer);
-        importConfirmTimer = null;
-      }
-      ui.importOpen = false;
-      ui.importText = '';
-      ui.importError = null;
-      ui.importFeedback = null;
-      ui.importPasteError = null;
-      render();
-    });
-    actions.appendChild(cancel);
-    box.appendChild(actions);
-
-    return box;
-  }
-
   function render(): void {
     if (destroyed) return;
     const focusSnapshot = captureFocus(container);
     container.innerHTML = '';
 
-    const root = el('div', { 'data-testid': 'presets-root' });
+    const root = el('div', { 'data-testid': 'presets-root', class: 'presets-root' });
 
-    const header = el('div', { class: 'list-header' });
+    const header = el('div', { class: 'presets-header' });
+    header.appendChild(el('label', { for: 'presets-search-input', class: 'sr-only' }, 'Search presets'));
     const search = el('input', {
       'data-testid': 'presets-search',
+      id: 'presets-search-input',
       type: 'search',
-      placeholder: 'Search presets…',
+      placeholder: 'Search presets',
     }) as HTMLInputElement;
     search.value = ui.search;
     search.addEventListener('input', () => {
@@ -572,58 +490,67 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
       render();
     });
     header.appendChild(search);
+    const add = button('presets-new', '+ New', { extraClass: 'btn-outline-gold' });
+    add.addEventListener('click', () => opts.onNewPreset?.());
+    header.appendChild(add);
     root.appendChild(header);
-
-    const ioRow = el('div', { class: 'btn-row' });
-    const exportBtn = button('presets-export', 'Export');
-    exportBtn.addEventListener('click', () => {
-      void onExport();
-    });
-    ioRow.appendChild(exportBtn);
-    const importBtn = button('presets-import', 'Import');
-    importBtn.addEventListener('click', () => {
-      ui.importOpen = !ui.importOpen;
-      render();
-    });
-    ioRow.appendChild(importBtn);
-    root.appendChild(ioRow);
-
-    if (ui.exportFeedback) {
-      root.appendChild(el('div', { 'data-testid': 'export-confirm', class: 'copy-confirm' }, ui.exportFeedback));
-    }
-    if (ui.exportError) {
-      root.appendChild(el('div', { 'data-testid': 'export-error', class: 'field-error' }, ui.exportError));
-    }
-    if (ui.exportFallbackText !== null) {
-      const fallbackBox = el('div', { class: 'import-panel' });
-      const fallback = el('textarea', {
-        'data-testid': 'export-fallback',
-        readonly: 'readonly',
-        rows: '6',
-      }) as HTMLTextAreaElement;
-      fallback.value = ui.exportFallbackText;
-      fallbackBox.appendChild(fallback);
-      root.appendChild(fallbackBox);
-    }
-    if (ui.importOpen) root.appendChild(renderImportPanel());
 
     if (ui.replaceConfirm) root.appendChild(renderReplaceConfirm(ui.replaceConfirm));
 
+    const runningId = opts.controller.getState().session?.presetId ?? null;
     if (!ui.loaded) {
-      root.appendChild(el('div', {}, 'Loading…'));
+      root.appendChild(el('div', { class: 'presets-note' }, 'Loading…'));
     } else {
       const needle = ui.search.trim().toLowerCase();
       const filtered = ui.presets.filter((p) => p.title.toLowerCase().includes(needle));
       if (filtered.length === 0) {
-        root.appendChild(el('div', { 'data-testid': 'presets-empty' }, 'No presets yet. Create one in Setup.'));
+        root.appendChild(
+          el(
+            'div',
+            { 'data-testid': 'presets-empty', class: 'presets-note' },
+            ui.presets.length === 0 ? 'No presets yet. Press + New to make one.' : 'No presets match that search.',
+          ),
+        );
       } else {
-        const list = el('div', { 'data-testid': 'presets-list' });
+        const list = el('ul', { 'data-testid': 'presets-list', class: 'presets-list' });
         for (const p of [...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
-          list.appendChild(renderRow(p));
+          list.appendChild(renderRow(p, runningId));
         }
         root.appendChild(list);
+        root.appendChild(el('p', { class: 'presets-note' }, 'Tap Start to begin a preset. Edit, duplicate and delete are under ⋯.'));
       }
     }
+
+    // Moving to another computer: a file both ways (Paste is blocked in OBS).
+    const foot = el('div', { class: 'presets-footer' });
+    foot.appendChild(el('span', { class: 'presets-foot-label' }, 'Moving to another computer?'));
+    const links = el('div', { class: 'presets-foot-links' });
+    const exportBtn = button('presets-export', 'Save presets to a file', { extraClass: 'live-link' });
+    exportBtn.addEventListener('click', () => {
+      void onExport();
+    });
+    const fileInput = el('input', {
+      'data-testid': 'presets-import-file',
+      type: 'file',
+      accept: '.json,application/json',
+      class: 'sr-only',
+      tabindex: '-1',
+      'aria-hidden': 'true',
+    }) as HTMLInputElement;
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (file) void onImportFile(file);
+    });
+    const importBtn = button('presets-import', 'Open a file', { extraClass: 'live-link' });
+    importBtn.addEventListener('click', () => fileInput.click());
+    links.append(exportBtn, importBtn, fileInput);
+    foot.appendChild(links);
+    if (ui.exportFeedback) foot.appendChild(el('div', { 'data-testid': 'export-confirm', class: 'copy-confirm' }, ui.exportFeedback));
+    if (ui.exportError) foot.appendChild(el('div', { 'data-testid': 'export-error', class: 'field-error' }, ui.exportError));
+    if (ui.importError) foot.appendChild(el('div', { 'data-testid': 'import-error', class: 'field-error' }, ui.importError));
+    if (ui.importFeedback) foot.appendChild(el('div', { 'data-testid': 'import-confirm', class: 'copy-confirm' }, ui.importFeedback));
+    root.appendChild(foot);
 
     container.appendChild(root);
     restoreFocus(container, focusSnapshot);

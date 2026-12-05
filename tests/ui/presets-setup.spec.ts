@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { Page, Locator } from '@playwright/test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { startMockObs, type MockObs } from '../helpers/mock-obsws.js';
 import { ObsWsClient } from '../../src/protocol/obsws-client.js';
 import { Bus } from '../../src/protocol/bus.js';
@@ -34,12 +35,39 @@ async function connectTestBus(port: number): Promise<{ bus: Bus; close: () => vo
   return { bus, close: () => client.close() };
 }
 
-async function openDock(page: Page, opts: { port: number; devhook?: boolean; livePollMs?: number }): Promise<void> {
+async function openDock(
+  page: Page,
+  opts: { port: number; devhook?: boolean; livePollMs?: number; foldsClosed?: boolean },
+): Promise<void> {
   const params = new URLSearchParams();
   params.set('wsPort', String(opts.port));
   if (opts.devhook !== false) params.set('devhook', '1');
   if (opts.livePollMs !== undefined) params.set('livePollMs', String(opts.livePollMs));
+  // T8 part 5: Setup's Look, Motion and When-it-ends folds start open in
+  // these tests (the dock remembers open folds in lc.setupFolds.v1), so the
+  // fields inside them can be filled; the folds' own test opens them by hand.
+  if (!opts.foldsClosed) {
+    await page.addInitScript(() => {
+      if (window.localStorage.getItem('lc.setupFolds.v1') === null) {
+        window.localStorage.setItem('lc.setupFolds.v1', JSON.stringify(['look', 'motion', 'end']));
+      }
+    });
+  }
   await page.goto(`${DOCK_URL}?${params.toString()}`);
+}
+
+// T8 part 5: presets move by file. Open a file: hand the file input a
+// buffer. Save presets to a file: catch the download and read it.
+async function importFile(page: Page, json: string): Promise<void> {
+  await page
+    .getByTestId('presets-import-file')
+    .setInputFiles({ name: 'live-counter-presets.json', mimeType: 'application/json', buffer: Buffer.from(json) });
+}
+
+async function exportFile(page: Page): Promise<string> {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('presets-export').click()]);
+  expect(download.suggestedFilename()).toBe('live-counter-presets.json');
+  return readFile(await download.path(), 'utf8');
 }
 
 interface BroadcastEnvelope {
@@ -69,7 +97,7 @@ test.describe('dock Setup + Presets views', () => {
     try {
       await openDock(page, { port: mock.port, devhook: false });
       await fillCoreSetupFields(page, { start: 0, finish: 25, title: 'Marathon Countdown' });
-      await page.getByTestId('setup-mode').selectOption('automatic');
+      await page.getByTestId('setup-mode-automatic').click();
       await page.getByTestId('setup-interval').selectOption('2');
       await page.getByTestId('setup-template').fill('{count} laps left');
 
@@ -79,7 +107,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('tab-presets').click();
       const row = page.getByTestId('preset-row').filter({ hasText: 'Marathon Countdown' });
       await expect(row).toBeVisible();
-      await expect(row).toContainText('0→25');
+      await expect(row).toContainText('0 to 25');
       await expect(row).toContainText('automatic');
     } finally {
       await mock.close();
@@ -94,6 +122,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-load').click();
 
       await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
@@ -115,6 +144,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-load').click();
 
       await page.getByTestId('setup-finish').fill('50');
@@ -125,7 +155,7 @@ test.describe('dock Setup + Presets views', () => {
       await expect(page.getByTestId('preset-row')).toHaveCount(1); // updated in place, not a second row
       const row = page.getByTestId('preset-row');
       await expect(row).toContainText('Editable Updated');
-      await expect(row).toContainText('0→50');
+      await expect(row).toContainText('0 to 50');
     } finally {
       await mock.close();
     }
@@ -141,6 +171,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-load').click(); // now editing
 
       // Simulate the preset changing elsewhere (another tab, or a future
@@ -176,6 +207,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-duplicate').click();
 
       await expect(page.getByTestId('preset-row')).toHaveCount(2);
@@ -183,11 +215,13 @@ test.describe('dock Setup + Presets views', () => {
 
       // Delete the copy: cancel first (row survives), then confirm (row gone).
       const copyRow = page.getByTestId('preset-row').filter({ hasText: 'Original (copy)' });
+      await copyRow.getByTestId('preset-more').click();
       await copyRow.getByTestId('preset-delete').click();
       await expect(copyRow.getByTestId('delete-confirm')).toBeVisible();
       await copyRow.getByTestId('delete-no').click();
       await expect(page.getByTestId('preset-row')).toHaveCount(2);
 
+      await copyRow.getByTestId('preset-more').click();
       await copyRow.getByTestId('preset-delete').click();
       await copyRow.getByTestId('delete-yes').click();
       await expect(page.getByTestId('preset-row')).toHaveCount(1);
@@ -760,6 +794,7 @@ test.describe('dock Setup + Presets views', () => {
         window.localStorage.setItem('lc.presets.v1', JSON.stringify(presets));
       });
 
+      await page.getByTestId('preset-row').filter({ hasText: 'Preset A' }).getByTestId('preset-more').click();
       await page.getByTestId('preset-row').filter({ hasText: 'Preset A' }).getByTestId('preset-duplicate').click();
 
       await expect(page.getByTestId('preset-row')).toHaveCount(3); // A, B (never lost), and the copy
@@ -809,25 +844,20 @@ test.describe('dock Setup + Presets views', () => {
     };
   }
 
-  test('export puts a valid { app, kind, v, exportedAt, presets } envelope on the clipboard', async ({
-    page,
-    context,
-  }) => {
+  test('Save presets to a file writes a valid { app, kind, v, exportedAt, presets } envelope', async ({ page }) => {
     const mock = await startMockObs();
     try {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await openDock(page, { port: mock.port, devhook: false });
       await fillCoreSetupFields(page, { start: 0, finish: 10, title: 'Exportable' });
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-export').click();
+      const clip = await exportFile(page);
 
       await expect(page.getByTestId('export-confirm')).toBeVisible();
-      await expect(page.getByTestId('export-confirm')).toContainText('1 presets copied');
+      await expect(page.getByTestId('export-confirm')).toContainText('1 preset saved to live-counter-presets.json');
 
-      const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-      const envelope = JSON.parse(clipboardText) as {
+      const envelope = JSON.parse(clip) as {
         app: string;
         kind: string;
         v: number;
@@ -840,38 +870,6 @@ test.describe('dock Setup + Presets views', () => {
       expect(typeof envelope.exportedAt).toBe('string');
       expect(envelope.presets).toHaveLength(1);
       expect(envelope.presets[0]!.title).toBe('Exportable');
-    } finally {
-      await mock.close();
-    }
-  });
-
-  test('export clipboard failure shows export-error + a readonly fallback textarea, no false confirm', async ({
-    page,
-  }) => {
-    const mock = await startMockObs();
-    try {
-      // Monkey-patch BEFORE any page script runs, so the dock's own export
-      // handler sees a consistently-rejecting clipboard for the whole test —
-      // no permissions are granted, and this also covers browsers where
-      // simply withholding the permission doesn't make writeText() reject.
-      await page.addInitScript(() => {
-        navigator.clipboard.writeText = () => Promise.reject(new Error('denied (test)'));
-      });
-      await openDock(page, { port: mock.port, devhook: false });
-      await fillCoreSetupFields(page, { start: 0, finish: 10, title: 'Fallback Needed' });
-      await page.getByTestId('setup-save').click();
-
-      await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-export').click();
-
-      await expect(page.getByTestId('export-error')).toBeVisible();
-      await expect(page.getByTestId('export-error')).toContainText('copy it manually');
-      await expect(page.getByTestId('export-confirm')).toHaveCount(0); // no false "copied" claim
-
-      const fallbackValue = await page.getByTestId('export-fallback').inputValue();
-      const envelope = JSON.parse(fallbackValue) as { app: string; presets: Array<{ title: string }> };
-      expect(envelope.app).toBe('live-counter');
-      expect(envelope.presets[0]!.title).toBe('Fallback Needed');
     } finally {
       await mock.close();
     }
@@ -891,7 +889,7 @@ test.describe('dock Setup + Presets views', () => {
         title: 'Round Trip',
         template: 'Left: {count}',
       });
-      await page.getByTestId('setup-mode').selectOption('automatic');
+      await page.getByTestId('setup-mode-automatic').click();
       await page.getByTestId('setup-interval').selectOption('2');
 
       await page.getByTestId('setup-number-size').fill('120');
@@ -922,9 +920,8 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-export').click();
+      const clip = await exportFile(page);
       await expect(page.getByTestId('export-confirm')).toBeVisible();
-      const clip = await page.evaluate(() => navigator.clipboard.readText());
       const originalEnvelope = JSON.parse(clip) as {
         presets: Array<{ createdAt: string; updatedAt: string }>;
       };
@@ -935,23 +932,22 @@ test.describe('dock Setup + Presets views', () => {
       // envelope alone, not from anything left over in memory or storage.
       await page.evaluate(() => window.localStorage.setItem('lc.presets.v1', '[]'));
 
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(clip);
-      await page.getByTestId('import-apply').click();
+      await importFile(page, clip);
 
       await expect(page.getByTestId('import-confirm')).toBeVisible();
-      await expect(page.getByTestId('import-confirm')).toContainText('1 presets imported');
+      await expect(page.getByTestId('import-confirm')).toContainText('1 preset added from the file');
 
       const row = page.getByTestId('preset-row').filter({ hasText: 'Round Trip' });
       await expect(row).toBeVisible();
-      await expect(row).toContainText('2→22');
+      await expect(row).toContainText('2 to 22');
       await expect(row).toContainText('automatic');
 
+      await row.getByTestId('preset-more').click();
       await row.getByTestId('preset-load').click();
       await expect(page.getByTestId('setup-title')).toHaveValue('Round Trip');
       await expect(page.getByTestId('setup-start')).toHaveValue('2');
       await expect(page.getByTestId('setup-finish')).toHaveValue('22');
-      await expect(page.getByTestId('setup-mode')).toHaveValue('automatic');
+      await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'automatic');
       await expect(page.getByTestId('setup-interval')).toHaveValue('2');
       await expect(page.getByTestId('setup-template')).toHaveValue('Left: {count}');
       await expect(page.getByTestId('setup-number-size')).toHaveValue('120');
@@ -1034,14 +1030,13 @@ test.describe('dock Setup + Presets views', () => {
       });
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(v1Envelope);
-      await page.getByTestId('import-apply').click();
+      await importFile(page, v1Envelope);
 
-      await expect(page.getByTestId('import-confirm')).toContainText('1 presets imported');
+      await expect(page.getByTestId('import-confirm')).toContainText('1 preset added from the file');
 
       const row = page.getByTestId('preset-row').filter({ hasText: 'Pre-gallery Preset' });
       await expect(row).toBeVisible();
+      await row.getByTestId('preset-more').click();
       await row.getByTestId('preset-load').click();
 
       // Its template carries `{count}`, so the migration infers textBefore.
@@ -1119,9 +1114,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill('{not valid json');
-      await page.getByTestId('import-apply').click();
+      await importFile(page, '{not valid json');
 
       await expect(page.getByTestId('import-error')).toBeVisible();
       await expect(page.getByTestId('import-confirm')).toHaveCount(0);
@@ -1160,9 +1153,7 @@ test.describe('dock Setup + Presets views', () => {
         ],
       };
 
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(JSON.stringify(envelope));
-      await page.getByTestId('import-apply').click();
+      await importFile(page, JSON.stringify(envelope));
 
       await expect(page.getByTestId('import-error')).toBeVisible();
       await expect(page.getByTestId('import-confirm')).toHaveCount(0);
@@ -1188,15 +1179,12 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-export').click();
+      const clip = await exportFile(page);
       await expect(page.getByTestId('export-confirm')).toBeVisible();
-      const clip = await page.evaluate(() => navigator.clipboard.readText());
 
       // Import the SAME export back in without wiping storage first — the
       // title collides with the "Collide" preset already on disk.
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(clip);
-      await page.getByTestId('import-apply').click();
+      await importFile(page, clip);
 
       await expect(page.getByTestId('import-confirm')).toBeVisible();
       const rows = page.getByTestId('preset-row');
@@ -1220,21 +1208,17 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-export').click();
+      const clip = await exportFile(page);
       await expect(page.getByTestId('export-confirm')).toBeVisible();
-      const clip = await page.evaluate(() => navigator.clipboard.readText());
 
       // First reimport collides with the original "Collide" -> "(imported)".
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(clip);
-      await page.getByTestId('import-apply').click();
+      await importFile(page, clip);
       await expect(page.getByTestId('import-confirm')).toBeVisible();
 
       // Second reimport (storage still never wiped) collides with BOTH
       // "Collide" and "Collide (imported)" -> must land on "(imported 2)",
       // not clobber/duplicate either existing title.
-      await page.getByTestId('import-textarea').fill(clip);
-      await page.getByTestId('import-apply').click();
+      await importFile(page, clip);
       await expect(page.getByTestId('import-confirm')).toBeVisible();
 
       const rows = page.getByTestId('preset-row');
@@ -1270,12 +1254,10 @@ test.describe('dock Setup + Presets views', () => {
         ],
       };
 
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(JSON.stringify(envelope));
-      await page.getByTestId('import-apply').click();
+      await importFile(page, JSON.stringify(envelope));
 
       await expect(page.getByTestId('import-confirm')).toBeVisible();
-      await expect(page.getByTestId('import-confirm')).toContainText('2 presets imported');
+      await expect(page.getByTestId('import-confirm')).toContainText('2 presets added from the file');
       const titles = (await page.getByTestId('preset-row').locator('.list-row-title').allTextContents()).sort();
       expect(titles).toEqual(['Dup', 'Dup (imported)']);
     } finally {
@@ -1292,17 +1274,14 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-export').click();
+      const clip = await exportFile(page);
       await expect(page.getByTestId('export-confirm')).toBeVisible();
-      const clip = await page.evaluate(() => navigator.clipboard.readText());
       const originalEnvelope = JSON.parse(clip) as { presets: Array<{ id: string }> };
       const originalId = originalEnvelope.presets[0]!.id;
 
       // Wipe then reimport for a clean single-row id comparison.
       await page.evaluate(() => window.localStorage.setItem('lc.presets.v1', '[]'));
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(clip);
-      await page.getByTestId('import-apply').click();
+      await importFile(page, clip);
       await expect(page.getByTestId('import-confirm')).toBeVisible();
 
       const stored = await page.evaluate(
@@ -1331,11 +1310,13 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-load').click(); // now editing it
 
       // It is deleted behind this view's back (the Presets tab writes the
       // same DockStorage and never notifies Setup).
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-delete').click();
       await page.getByTestId('delete-yes').click();
       await expect(page.getByTestId('presets-empty')).toBeVisible();
@@ -1368,9 +1349,11 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-load').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-delete').click();
       await page.getByTestId('delete-yes').click();
 
@@ -1689,148 +1672,6 @@ test.describe('dock Setup + Presets views', () => {
     }
   });
 
-  // --- Task 2.10, item 4: import-paste -------------------------------------
-  // Real-world driver (controller clarification): OBS browser docks do NOT
-  // deliver Cmd/Ctrl+V, so pasting an exported preset envelope is otherwise
-  // impossible for an operator testing this in real OBS.
-
-  test('import-paste fills the import textarea from the clipboard', async ({ page, context }) => {
-    const mock = await startMockObs();
-    try {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      await openDock(page, { port: mock.port, devhook: false });
-      await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-
-      const envelope = JSON.stringify({
-        app: 'live-counter',
-        kind: 'preset-export',
-        v: 1,
-        exportedAt: new Date().toISOString(),
-        presets: [],
-      });
-      await page.evaluate((text) => navigator.clipboard.writeText(text), envelope);
-      await page.getByTestId('import-paste').click();
-
-      await expect(page.getByTestId('import-textarea')).toHaveValue(envelope);
-      await expect(page.getByTestId('import-paste-error')).toHaveCount(0);
-    } finally {
-      await mock.close();
-    }
-  });
-
-  test('import-paste shows an inline error and leaves the textarea untouched when the clipboard read is rejected', async ({
-    page,
-  }) => {
-    const mock = await startMockObs();
-    try {
-      await page.addInitScript(() => {
-        navigator.clipboard.readText = () => Promise.reject(new Error('denied (test)'));
-      });
-      await openDock(page, { port: mock.port, devhook: false });
-      await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-
-      await page.getByTestId('import-textarea').fill('unchanged');
-      await page.getByTestId('import-paste').click();
-
-      await expect(page.getByTestId('import-paste-error')).toBeVisible();
-      await expect(page.getByTestId('import-paste-error')).toContainText('Paste is blocked inside OBS on this computer. Type it instead.');
-      await expect(page.getByTestId('import-textarea')).toHaveValue('unchanged');
-    } finally {
-      await mock.close();
-    }
-  });
-
-  // Checklist B2: readText() never settles inside OBS's dock (CEF 127).
-  test('import-paste stops waiting on a clipboard read that never settles: the hint shows within 3 s and the textarea is untouched', async ({
-    page,
-  }) => {
-    const mock = await startMockObs();
-    try {
-      await page.addInitScript(() => {
-        navigator.clipboard.readText = () => new Promise<string>(() => {});
-      });
-      await openDock(page, { port: mock.port, devhook: false });
-      await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-
-      await page.getByTestId('import-textarea').fill('unchanged');
-      await page.getByTestId('import-paste').click();
-
-      await expect(page.getByTestId('import-paste-error')).toBeVisible({ timeout: 3000 });
-      await expect(page.getByTestId('import-paste-error')).toHaveText(
-        'Paste is blocked inside OBS on this computer. Type it instead.',
-      );
-      await expect(page.getByTestId('import-textarea')).toHaveValue('unchanged');
-    } finally {
-      await mock.close();
-    }
-  });
-
-  test('import-paste with an empty clipboard read shows the same inline error and leaves the textarea untouched', async ({
-    page,
-    context,
-  }) => {
-    const mock = await startMockObs();
-    try {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      await openDock(page, { port: mock.port, devhook: false });
-      await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-
-      await page.evaluate(() => navigator.clipboard.writeText(''));
-      await page.getByTestId('import-textarea').fill('unchanged');
-      await page.getByTestId('import-paste').click();
-
-      await expect(page.getByTestId('import-paste-error')).toBeVisible();
-      await expect(page.getByTestId('import-paste-error')).toContainText('Paste is blocked inside OBS on this computer. Type it instead.');
-      await expect(page.getByTestId('import-textarea')).toHaveValue('unchanged');
-    } finally {
-      await mock.close();
-    }
-  });
-
-  // --- Review fix: stale import-paste-error must clear, not linger --------
-  // (reviewer-confirmed: import succeeded with the hint still visible,
-  // implying failure even though the operator had already typed the JSON in
-  // manually after the paste attempt failed.)
-  test('import-paste-error disappears once the operator types the export manually and Apply succeeds', async ({
-    page,
-  }) => {
-    const mock = await startMockObs();
-    try {
-      await page.addInitScript(() => {
-        navigator.clipboard.readText = () => Promise.reject(new Error('denied (test)'));
-      });
-      await openDock(page, { port: mock.port, devhook: false });
-      await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-
-      await page.getByTestId('import-paste').click();
-      await expect(page.getByTestId('import-paste-error')).toBeVisible();
-
-      const envelope = JSON.stringify({
-        app: 'live-counter',
-        kind: 'preset-export',
-        v: 1,
-        exportedAt: new Date().toISOString(),
-        presets: [],
-      });
-      await page.getByTestId('import-textarea').fill(envelope);
-      // Typing (via fill, which dispatches 'input') is the moment the
-      // operator has acted on the hint — it should clear immediately, before
-      // Apply is even clicked.
-      await expect(page.getByTestId('import-paste-error')).toHaveCount(0);
-
-      await page.getByTestId('import-apply').click();
-      await expect(page.getByTestId('import-confirm')).toBeVisible();
-      await expect(page.getByTestId('import-paste-error')).toHaveCount(0);
-    } finally {
-      await mock.close();
-    }
-  });
-
   // --- Task 2.11: six-layout overlay gallery (operator feedback, PRD §8.8) ---
 
   const ALL_LAYOUTS = ['numberOnly', 'textBefore', 'textAfter', 'textAbove', 'textBelow', 'textBehind'];
@@ -1928,11 +1769,11 @@ test.describe('dock Setup + Presets views', () => {
         .locator('.form-label');
 
       // The field is ALWAYS "Label text" — never switches, on any layout.
-      await expect(templateLabel).toHaveText('Label text');
+      await expect(templateLabel).toHaveText('On screen');
       await page.getByTestId('setup-layout-textAfter').click();
-      await expect(templateLabel).toHaveText('Label text');
+      await expect(templateLabel).toHaveText('On screen');
       await page.getByTestId('setup-layout-textAbove').click();
-      await expect(templateLabel).toHaveText('Label text');
+      await expect(templateLabel).toHaveText('On screen');
 
       // A token-less label never blocks Save/Start, on any layout — no
       // `setup-template-error` exists anymore at all.
@@ -2002,6 +1843,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-more').click();
       await page.getByTestId('preset-load').click();
 
       await expect(page.getByTestId('setup-layout-textBehind')).toHaveAttribute('aria-pressed', 'true');
@@ -2164,7 +2006,12 @@ test.describe('dock Setup + Presets views', () => {
           }
 
           // Drive Setup's preview to the SAME inputs, via the real form.
-          await page.getByTestId(`setup-layout-${layout}`).click();
+          // T8 part 5: the pinned footer can sit over a button that is
+          // otherwise in view (Playwright only scrolls when it is not), so
+          // bring the button to the middle first.
+          const layoutBtn = page.getByTestId(`setup-layout-${layout}`);
+          await layoutBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await layoutBtn.click();
           await page.getByTestId('setup-template').fill(template ?? '');
           await expect(page.getByTestId('setup-preview-number')).toHaveText('5');
 
@@ -2517,7 +2364,7 @@ test.describe('dock Setup + Presets views', () => {
     }
   });
 
-  test('Label and Counter style groups exist as distinct, labelled sections (PRD §9 items 4/5)', async ({ page }) => {
+  test('What it says and Look are distinct, labelled sections (PRD §9 items 4/5, T8 board)', async ({ page }) => {
     const mock = await startMockObs();
     try {
       await openDock(page, { port: mock.port, devhook: false });
@@ -2530,13 +2377,14 @@ test.describe('dock Setup + Presets views', () => {
 
       // Distinct sections — not the same element, each with its own visible
       // heading.
-      await expect(labelGroup.locator('legend')).toHaveText('Label');
-      await expect(counterStyleGroup.locator('legend')).toHaveText('Counter style');
+      // T8 part 5: What it says (a section) and Look (a fold).
+      await expect(labelGroup.locator('legend')).toHaveText('What it says');
+      await expect(counterStyleGroup.getByTestId('setup-fold-look')).toContainText('Look');
 
-      // Label's own parameters (text/size/colour) live inside its group...
+      // The words live in What it says; their size and colour in Look...
       await expect(labelGroup.getByTestId('setup-template')).toBeVisible();
-      await expect(labelGroup.getByTestId('setup-text-size')).toBeVisible();
-      await expect(labelGroup.getByTestId('setup-text-color')).toBeVisible();
+      await expect(counterStyleGroup.getByTestId('setup-text-size')).toBeVisible();
+      await expect(counterStyleGroup.getByTestId('setup-text-color')).toBeVisible();
       // ...and the counter's own (size/colour/typeface) live inside ITS
       // group — no overlap between the two.
       await expect(counterStyleGroup.getByTestId('setup-number-size')).toBeVisible();
@@ -2547,7 +2395,7 @@ test.describe('dock Setup + Presets views', () => {
 
       // The Counter (range/mode/interval) group is its own distinct section too.
       const counterGroup = page.getByTestId('setup-group-counter');
-      await expect(counterGroup.locator('legend')).toHaveText('Counter');
+      await expect(counterGroup.locator('legend')).toHaveText('Range');
       await expect(counterGroup.getByTestId('setup-start')).toBeVisible();
       await expect(counterGroup.getByTestId('setup-finish')).toBeVisible();
     } finally {
@@ -2611,6 +2459,7 @@ test.describe('dock Setup + Presets views', () => {
 
       // Loading it into Setup and re-saving still writes no description UI
       // — the field never resurfaces during editing either.
+      await row.getByTestId('preset-more').click();
       await row.getByTestId('preset-load').click();
       await expect(page.getByTestId('setup-description')).toHaveCount(0);
     } finally {
@@ -2673,17 +2522,14 @@ test.describe('dock Setup + Presets views', () => {
       });
 
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-export').click();
+      const clip = await exportFile(page);
       await expect(page.getByTestId('export-confirm')).toBeVisible();
-      const clip = await page.evaluate(() => navigator.clipboard.readText());
       const envelope = JSON.parse(clip) as { presets: Array<{ description: string | null }> };
       expect(envelope.presets[0]!.description).toBe('Carried through export/import untouched');
 
       // Wipe, then import back from the pasted envelope alone.
       await page.evaluate(() => window.localStorage.setItem('lc.presets.v1', '[]'));
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(clip);
-      await page.getByTestId('import-apply').click();
+      await importFile(page, clip);
       await expect(page.getByTestId('import-confirm')).toBeVisible();
 
       const stored = await page.evaluate(
@@ -2738,7 +2584,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('tab-setup').click();
 
       await expect(page.getByTestId('setup-preview-caption')).toBeVisible();
-      await expect(page.getByTestId('setup-preview-caption')).toHaveText('Preview');
+      await expect(page.getByTestId('setup-preview-caption')).toHaveText('Preview, not on air');
 
       await page.getByTestId('setup-group-completion').scrollIntoViewIfNeeded();
 
@@ -2819,6 +2665,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-save').click();
 
         await page.getByTestId('tab-presets').click();
+        await page.getByTestId('preset-more').click();
         await page.getByTestId('preset-load').click();
 
         await expect(page.getByTestId('setup-template')).toHaveValue('  Hello  x  ');
@@ -2844,9 +2691,8 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-save').click();
 
         await page.getByTestId('tab-presets').click();
-        await page.getByTestId('presets-export').click();
+        const clip = await exportFile(page);
         await expect(page.getByTestId('export-confirm')).toBeVisible();
-        const clip = await page.evaluate(() => navigator.clipboard.readText());
 
         // The exported envelope itself must carry the space verbatim — proves
         // the fix isn't just "the UI redisplays it right": the stored/exported
@@ -2855,12 +2701,11 @@ test.describe('dock Setup + Presets views', () => {
         expect(envelope.presets[0]!.template).toBe('Hello x ');
 
         await page.evaluate(() => window.localStorage.setItem('lc.presets.v1', '[]'));
-        await page.getByTestId('presets-import').click();
-        await page.getByTestId('import-textarea').fill(clip);
-        await page.getByTestId('import-apply').click();
+        await importFile(page, clip);
         await expect(page.getByTestId('import-confirm')).toBeVisible();
 
         const row = page.getByTestId('preset-row').filter({ hasText: 'Spacey Export' });
+        await row.getByTestId('preset-more').click();
         await row.getByTestId('preset-load').click();
         await expect(page.getByTestId('setup-template')).toHaveValue('Hello x ');
       } finally {
@@ -3168,7 +3013,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('tab-setup').click();
         // Mode is CLEAN (never touched in this form) — it must re-sync to
         // the live session's actual mode, even though `template` is dirty.
-        await expect(page.getByTestId('setup-mode')).toHaveValue('automatic');
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'automatic');
         await expect(page.getByTestId('setup-template')).toHaveValue('Score: {count}'); // unrelated edit preserved
 
         await page.getByTestId('setup-update-session').click();
@@ -3221,13 +3066,13 @@ test.describe('dock Setup + Presets views', () => {
         await startSessionViaHook(page, { startValue: 0, finishValue: 50, mode: 'manual' });
 
         await page.getByTestId('tab-setup').click();
-        await expect(page.getByTestId('setup-mode')).toHaveValue('manual'); // prefilled, untouched
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'manual'); // prefilled, untouched
 
         await page.getByTestId('tab-live').click();
         await page.getByTestId('mode-toggle').click(); // manual -> automatic, from Live
 
         await page.getByTestId('tab-setup').click();
-        await expect(page.getByTestId('setup-mode')).toHaveValue('automatic'); // re-synced
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'automatic'); // re-synced
       } finally {
         await mock.close();
       }
@@ -3361,14 +3206,14 @@ test.describe('dock Setup + Presets views', () => {
         await startSessionViaHook(page, { startValue: 0, finishValue: 50, mode: 'manual' });
 
         await page.getByTestId('tab-setup').click();
-        await expect(page.getByTestId('setup-mode')).toHaveValue('manual');
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'manual');
         await expect(page.getByTestId('setup-mode')).toBeDisabled();
 
         await page.getByTestId('tab-live').click();
         await page.getByTestId('mode-toggle').click(); // manual -> automatic, from Live
 
         await page.getByTestId('tab-setup').click();
-        await expect(page.getByTestId('setup-mode')).toHaveValue('automatic');
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'automatic');
         await expect(page.getByTestId('setup-mode')).toBeDisabled();
       } finally {
         await mock.close();
@@ -3384,7 +3229,7 @@ test.describe('dock Setup + Presets views', () => {
 
         await page.getByTestId('setup-start').fill('0');
         await page.getByTestId('setup-finish').fill('50');
-        await page.getByTestId('setup-mode').selectOption('automatic');
+        await page.getByTestId('setup-mode-automatic').click();
         await page.getByTestId('setup-interval').selectOption('2');
         await page.getByTestId('setup-start-session').click();
 
@@ -3420,6 +3265,7 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
 
         await page.getByTestId('tab-presets').click();
+        await page.getByTestId('preset-row').filter({ hasText: 'Manual Preset' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Manual Preset' }).getByTestId('preset-load').click();
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
         await expect(page.getByTestId('setup-start')).toHaveValue('0');
@@ -3436,7 +3282,7 @@ test.describe('dock Setup + Presets views', () => {
         // The preset (still loaded — ui.editing survives the round trip) is
         // 'manual'; the session is now 'automatic' — the mismatch note
         // explains it, and the disabled select shows the session's truth.
-        await expect(page.getByTestId('setup-mode')).toHaveValue('automatic');
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'automatic');
         await expect(page.getByTestId('setup-mode')).toBeDisabled();
         await expect(page.getByTestId('setup-mode-mismatch-note')).toContainText(
           'This preset is Manual; the running session is Automatic. Switch it on the Live tab.',
@@ -3600,6 +3446,7 @@ test.describe('dock Setup + Presets views', () => {
         // didn't skip re-prefilling while ui.editing is set, this would
         // silently overwrite the just-loaded preset with the active
         // session's own 0/50.
+        await page.getByTestId('preset-more').click();
         await page.getByTestId('preset-load').click();
 
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
@@ -3636,7 +3483,7 @@ test.describe('dock Setup + Presets views', () => {
       try {
         await openDock(page, { port: mock.port, devhook: false });
         await fillCoreSetupFields(page, { start: 0, finish: 200, title: 'Big Automatic Preset' });
-        await page.getByTestId('setup-mode').selectOption('automatic');
+        await page.getByTestId('setup-mode-automatic').click();
         await page.getByTestId('setup-interval').selectOption('2');
         await page.getByTestId('setup-save').click();
 
@@ -3649,11 +3496,12 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('tab-setup').click();
         await page.getByTestId('setup-start').fill('0');
         await page.getByTestId('setup-finish').fill('50');
-        await page.getByTestId('setup-mode').selectOption('manual');
+        await page.getByTestId('setup-mode-manual').click();
         await page.getByTestId('setup-start-session').click();
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
 
         await page.getByTestId('tab-presets').click();
+        await page.getByTestId('preset-row').filter({ hasText: 'Big Automatic Preset' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Big Automatic Preset' }).getByTestId('preset-load').click();
 
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
@@ -3662,7 +3510,7 @@ test.describe('dock Setup + Presets views', () => {
         // Mode select is a READ-OUT of the (still manual) running session —
         // NOT the preset's own 'automatic' — and is disabled; the Interval
         // row follows the same displayed mode, so it doesn't render at all.
-        await expect(page.getByTestId('setup-mode')).toHaveValue('manual');
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'manual');
         await expect(page.getByTestId('setup-mode')).toBeDisabled();
         await expect(page.getByTestId('setup-interval')).toHaveCount(0);
         await expect(page.getByTestId('setup-mode-mismatch-note')).toContainText(
@@ -3728,7 +3576,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('mode-toggle').click(); // manual -> automatic, from Live
 
         await page.getByTestId('tab-setup').click();
-        await expect(page.getByTestId('setup-mode')).toHaveValue('automatic'); // still re-syncs
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'automatic'); // still re-syncs
         await expect(page.getByTestId('setup-template')).toHaveValue('Unrelated edit'); // still preserved
       } finally {
         await mock.close();
@@ -3757,12 +3605,13 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
 
         await page.getByTestId('tab-presets').click();
+        await page.getByTestId('preset-row').filter({ hasText: 'Different Range Preset' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Different Range Preset' }).getByTestId('preset-load').click();
 
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
         await expect(page.getByTestId('setup-not-applied-notice')).toBeVisible();
         await expect(page.getByTestId('setup-not-applied-notice')).toContainText(
-          "These settings aren't applied yet. Click Update session.",
+          "These settings aren't on the running count yet. Press Update the running count.",
         );
 
         await page.getByTestId('setup-update-session').click();
@@ -4004,6 +3853,7 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
 
         await page.getByTestId('tab-presets').click();
+        await page.getByTestId('preset-row').filter({ hasText: 'Blue Look' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Blue Look' }).getByTestId('preset-load').click();
 
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
@@ -4267,7 +4117,7 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('setup-range-error')).toBeVisible();
         await expect(page.getByTestId('setup-update-session')).toBeDisabled();
         await expect(page.getByTestId('setup-start-session')).toBeDisabled();
-        await expect(page.getByTestId('setup-not-applied-notice')).toContainText('Fix the highlighted field first.');
+        await expect(page.getByTestId('setup-not-applied-notice')).toContainText('Fix the highlighted field, then press Update the running count.');
 
         // Equal start/finish is invalid too, and says so in its own words.
         await page.getByTestId('setup-finish').fill('0');
@@ -4277,7 +4127,7 @@ test.describe('dock Setup + Presets views', () => {
         // Fixed: the error goes, the notice drops the instruction, Update works.
         await page.getByTestId('setup-finish').fill('80');
         await expect(page.getByTestId('setup-range-error')).toHaveCount(0);
-        await expect(page.getByTestId('setup-not-applied-notice')).not.toContainText('Fix the highlighted field first.');
+        await expect(page.getByTestId('setup-not-applied-notice')).not.toContainText('Fix the highlighted field, then press Update the running count.');
         await expect(page.getByTestId('setup-update-session')).toBeEnabled();
 
         // Same treatment for the hold duration, which had no message either.
@@ -4309,7 +4159,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('tab-setup').click();
         await page.getByTestId('setup-start').fill('0');
         await page.getByTestId('setup-finish').fill('50');
-        await page.getByTestId('setup-mode').selectOption('automatic');
+        await page.getByTestId('setup-mode-automatic').click();
         await page.getByTestId('setup-start-session').click();
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
 
@@ -4317,8 +4167,9 @@ test.describe('dock Setup + Presets views', () => {
         // the RUNNING session ('automatic'), with the mismatch note naming
         // the preset's own mode.
         await page.getByTestId('tab-presets').click();
+        await page.getByTestId('preset-row').filter({ hasText: 'Manual Preset' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Manual Preset' }).getByTestId('preset-load').click();
-        await expect(page.getByTestId('setup-mode')).toHaveValue('automatic');
+        await expect(page.getByTestId('setup-mode')).toHaveAttribute('data-value', 'automatic');
         await expect(page.getByTestId('setup-mode')).toBeDisabled();
         await expect(page.getByTestId('setup-mode-mismatch-note')).toBeVisible();
 
@@ -4451,7 +4302,6 @@ test.describe('dock Setup + Presets views', () => {
         await label.fill('Hello World');
         await label.evaluate((el) => (el as HTMLInputElement).setSelectionRange(0, 5)); // "Hello"
         await page.keyboard.press(`${MOD}+c`);
-
         const clip = await page.evaluate(() => navigator.clipboard.readText());
         expect(clip).toBe('Hello');
         await expect(label).toHaveValue('Hello World'); // copy never mutates the field
@@ -4723,7 +4573,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-save').click();
 
         await expect(page.getByTestId('setup-title-error')).toBeVisible();
-        await expect(page.getByTestId('setup-title-error')).toContainText('Title is required to save');
+        await expect(page.getByTestId('setup-title-error')).toContainText('Give the preset a name to save it');
         await expect(page.getByTestId('setup-title')).toBeFocused();
         await expect(page.getByTestId('setup-title')).toHaveClass(/input-error/);
 
@@ -4792,6 +4642,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-save').click();
 
         await page.getByTestId('tab-presets').click();
+        await page.getByTestId('preset-more').click();
         await page.getByTestId('preset-load').click();
         await page.getByTestId('setup-finish').fill('30');
         await page.getByTestId('setup-save').click();
@@ -4880,10 +4731,8 @@ test.describe('dock Setup + Presets views', () => {
 
     async function importPreset(page: Page, preset: Record<string, unknown>): Promise<void> {
       await page.getByTestId('tab-presets').click();
-      await page.getByTestId('presets-import').click();
-      await page.getByTestId('import-textarea').fill(envelope([preset]));
-      await page.getByTestId('import-apply').click();
-      await expect(page.getByTestId('import-confirm')).toContainText('1 presets imported');
+      await importFile(page, envelope([preset]));
+      await expect(page.getByTestId('import-confirm')).toContainText('1 preset added from the file');
     }
 
     // --- Item 1/2: imported-preset style spread (parked ruling) -----------
@@ -4898,6 +4747,7 @@ test.describe('dock Setup + Presets views', () => {
         await openDock(page, { port: mock.port, devhook: false });
         await importPreset(page, fancyPreset());
 
+        await page.getByTestId('preset-row').filter({ hasText: 'Fancy Import' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Fancy Import' }).getByTestId('preset-load').click();
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
 
@@ -4905,9 +4755,8 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('setup-save-confirm')).toBeVisible();
 
         await page.getByTestId('tab-presets').click();
-        await page.getByTestId('presets-export').click();
+        const clip = await exportFile(page);
         await expect(page.getByTestId('export-confirm')).toBeVisible();
-        const clip = await page.evaluate(() => navigator.clipboard.readText());
         const exported = JSON.parse(clip) as { presets: Array<{ style: Record<string, unknown> }> };
         const style = exported.presets[0]!.style;
         expect(style.outline).toEqual({ color: '#112233', widthPx: 3 });
@@ -4940,6 +4789,7 @@ test.describe('dock Setup + Presets views', () => {
         // Load the SAME preset back into Setup WHILE the session is running,
         // then edit a form-modelled field.
         await page.getByTestId('tab-presets').click();
+        await row.getByTestId('preset-more').click();
         await row.getByTestId('preset-load').click();
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
         await page.getByTestId('setup-number-size').fill('222');
@@ -4971,6 +4821,7 @@ test.describe('dock Setup + Presets views', () => {
         await startSessionViaHook(page, { startValue: 0, finishValue: 50, mode: 'manual' });
         await importPreset(page, fancyPreset({ style: fancyStyle({ numberSizePx: 9999 }) }));
 
+        await page.getByTestId('preset-row').filter({ hasText: 'Fancy Import' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Fancy Import' }).getByTestId('preset-load').click();
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
 
@@ -5067,6 +4918,7 @@ test.describe('dock Setup + Presets views', () => {
         // 'automatic') for the REAL reason this fix matters, not because it
         // happens to hide behind an unrelated dirty flag.
         await importPreset(page, fancyPreset({ mode: 'automatic', intervalSeconds: 1.3, startValue: 0, finishValue: 1000 }));
+        await page.getByTestId('preset-row').filter({ hasText: 'Fancy Import' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Fancy Import' }).getByTestId('preset-load').click();
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
         await expect(page.getByTestId('setup-update-session')).toBeEnabled();
@@ -5097,6 +4949,7 @@ test.describe('dock Setup + Presets views', () => {
         // (isPositiveFiniteNumber only) — so importing one is the only way
         // to reach Start with an off-menu value at all.
         await importPreset(page, fancyPreset({ mode: 'automatic', intervalSeconds: 1.3, title: 'Off Menu Start' }));
+        await page.getByTestId('preset-row').filter({ hasText: 'Off Menu Start' }).getByTestId('preset-more').click();
         await page.getByTestId('preset-row').filter({ hasText: 'Off Menu Start' }).getByTestId('preset-load').click();
         await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
 
@@ -5112,6 +4965,126 @@ test.describe('dock Setup + Presets views', () => {
         // Never actually started.
         await page.getByTestId('tab-live').click();
         await expect(page.getByTestId('live-empty')).toBeVisible();
+      } finally {
+        await mock.close();
+      }
+    });
+  });
+
+  // --- T8 part 5: Setup and Presets as drawn -----------------------------
+  test.describe('T8 part 5: Setup and Presets as drawn', () => {
+    test('+ New on Presets opens a blank Setup with the cursor in On screen', async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await openDock(page, { port: mock.port, devhook: false });
+        await fillCoreSetupFields(page, { start: 3, finish: 9, title: 'Half done' });
+        await page.getByTestId('tab-presets').click();
+        await page.getByTestId('presets-new').click();
+        await expect(page.getByTestId('tab-setup')).toHaveClass(/active/);
+        await expect(page.getByTestId('setup-title')).toHaveValue('');
+        await expect(page.getByTestId('setup-start')).toHaveValue('0');
+        await expect(page.getByTestId('setup-template')).toBeFocused();
+        await expect(page.getByTestId('setup-save')).toHaveText('Save as preset');
+      } finally {
+        await mock.close();
+      }
+    });
+
+    test('Edit, Duplicate and Delete live under ⋯, which opens and closes', async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await openDock(page, { port: mock.port, devhook: false });
+        await fillCoreSetupFields(page, { start: 0, finish: 5, title: 'Menu test' });
+        await page.getByTestId('setup-save').click();
+        await page.getByTestId('tab-presets').click();
+        const row = page.getByTestId('preset-row').filter({ hasText: 'Menu test' });
+        await expect(row.getByTestId('preset-load')).toHaveCount(0);
+        const more = row.getByTestId('preset-more');
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+        await expect(more).toHaveAttribute('aria-label', 'More for Menu test');
+        await more.click();
+        await expect(more).toHaveAttribute('aria-expanded', 'true');
+        await expect(row.getByTestId('preset-load')).toHaveText('Edit');
+        await expect(row.getByTestId('preset-duplicate')).toHaveText('Duplicate');
+        await expect(row.getByTestId('preset-delete')).toHaveText('Delete');
+        await more.click();
+        await expect(row.getByTestId('preset-load')).toHaveCount(0);
+        // The row says what it shows and how it counts.
+        await expect(row).toContainText('0 to 5, manual');
+      } finally {
+        await mock.close();
+      }
+    });
+
+    test('the preset a count came from says Running', async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await openDock(page, { port: mock.port, devhook: false });
+        await fillCoreSetupFields(page, { start: 0, finish: 5, title: 'Runner' });
+        await page.getByTestId('setup-save').click();
+        await fillCoreSetupFields(page, { start: 0, finish: 7, title: 'Other' });
+        await page.getByTestId('setup-save').click();
+        await page.getByTestId('tab-presets').click();
+        const runner = page.getByTestId('preset-row').filter({ hasText: 'Runner' });
+        const other = page.getByTestId('preset-row').filter({ hasText: 'Other' });
+        await expect(runner.getByTestId('preset-start')).toHaveText('Start');
+        await runner.getByTestId('preset-start').click();
+        await page.getByTestId('tab-presets').click();
+        await expect(runner.getByTestId('preset-start')).toHaveText('Running');
+        await expect(runner.getByTestId('preset-start')).toHaveClass(/preset-running/);
+        await expect(other.getByTestId('preset-start')).toHaveText('Start');
+      } finally {
+        await mock.close();
+      }
+    });
+
+    test('Open a file with something that is not a presets file says so and adds nothing', async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await openDock(page, { port: mock.port, devhook: false });
+        await page.getByTestId('tab-presets').click();
+        await importFile(page, 'not json at all');
+        await expect(page.getByTestId('import-error')).toHaveText('That file is not a Live Counter presets file.');
+        await expect(page.getByTestId('presets-empty')).toHaveText('No presets yet. Press + New to make one.');
+        await importFile(page, JSON.stringify({ app: 'something-else', presets: [] }));
+        await expect(page.getByTestId('import-error')).toHaveText('That file is not a Live Counter presets file.');
+      } finally {
+        await mock.close();
+      }
+    });
+
+    test('Look, Motion and When it reaches the end start folded, say what they hold, and stay as left', async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await openDock(page, { port: mock.port, devhook: false, foldsClosed: true });
+        await page.getByTestId('tab-setup').click();
+        await expect(page.getByTestId('setup-number-size')).toBeHidden();
+        await expect(page.getByTestId('setup-fold-look')).toContainText('Look');
+        await expect(page.getByTestId('setup-fold-motion')).toContainText('Motion');
+        await expect(page.getByTestId('setup-fold-end')).toContainText('Stay on screen');
+        await page.getByTestId('setup-fold-look').click();
+        await expect(page.getByTestId('setup-number-size')).toBeVisible();
+        await expect(page.getByTestId('setup-fold-look')).toContainText('96 px');
+        await page.reload();
+        await page.getByTestId('tab-setup').click();
+        await expect(page.getByTestId('setup-number-size')).toBeVisible();
+        await expect(page.getByTestId('setup-anim-duration')).toBeHidden();
+      } finally {
+        await mock.close();
+      }
+    });
+
+    test('Range says which way it counts and how many steps', async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await openDock(page, { port: mock.port, devhook: false });
+        await fillCoreSetupFields(page, { start: 0, finish: 50, title: 'R' });
+        await expect(page.getByTestId('setup-range-summary')).toHaveText('Counting up, 50 steps.');
+        await page.getByTestId('setup-start').fill('10');
+        await page.getByTestId('setup-finish').fill('9');
+        await expect(page.getByTestId('setup-range-summary')).toHaveText('Counting down, 1 step.');
+        await expect(page.getByTestId('setup-group-how')).toContainText('How it counts');
+        await expect(page.getByTestId('setup-mode-manual')).toHaveAttribute('aria-pressed', 'true');
       } finally {
         await mock.close();
       }

@@ -950,6 +950,397 @@
         border-bottom: 1px solid #26272b;
         word-break: break-word;
       }
+      /* ---- T8 part 5: Presets as drawn (board "Presets"). ---- */
+      .pane-presets:not([hidden]) {
+        padding: 0;
+      }
+      .presets-root {
+        display: flex;
+        flex-direction: column;
+        min-height: calc(100vh - var(--tab-bar-height, 44px));
+      }
+      .presets-header {
+        display: flex;
+        gap: 8px;
+        padding: 14px 16px 6px;
+      }
+      .presets-header input[type='search'] {
+        flex: 1;
+        min-width: 0;
+        min-height: 42px;
+        box-sizing: border-box;
+        padding: 0 12px;
+        border: 1px solid #3a3b41;
+        border-radius: 9px;
+        background: #141518;
+        color: #f1f1f3;
+        font: inherit;
+        font-size: 14px;
+      }
+      .presets-header button.ctl.btn-outline-gold {
+        min-height: 42px;
+        font-size: 14px;
+      }
+      .presets-root > .confirm-box {
+        margin: 8px 16px 0;
+      }
+      .presets-list {
+        list-style: none;
+        margin: 0;
+        padding: 4px 16px 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .preset-row {
+        padding: 12px 0;
+        border-bottom: 1px solid #2c2d32;
+      }
+      .preset-line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .preset-words {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .preset-name {
+        font-weight: 700;
+        font-size: 15px;
+        overflow-wrap: anywhere;
+      }
+      .preset-label {
+        font: 600 12px/1.2 'Oswald', sans-serif;
+        letter-spacing: 0.04em;
+        color: #e9b949;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .preset-detail {
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      button.ctl.preset-go {
+        min-height: 44px;
+        min-width: 0;
+        padding: 0 14px;
+        border: 0;
+        border-radius: 9px;
+        background: #e9b949;
+        color: #1d1e21;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      button.ctl.preset-running {
+        background: #233a2e;
+        color: #8fe0b4;
+      }
+      button.ctl.preset-more {
+        width: 36px;
+        min-width: 36px;
+        min-height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: #a7a8ae;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      button.ctl.preset-more[aria-expanded='true'] {
+        background: #26272b;
+        color: #f1f1f3;
+      }
+      .preset-menu {
+        display: flex;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      button.ctl.preset-menu-item {
+        flex: 1;
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 6px;
+        font-size: 13px;
+      }
+      button.ctl.preset-menu-danger {
+        color: #f08a8d;
+      }
+      .preset-row .confirm-box {
+        margin: 10px 0 0;
+      }
+      .presets-note {
+        margin: 12px 16px 0;
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      .presets-footer {
+        margin-top: auto;
+        padding: 14px 16px 16px;
+        border-top: 1px solid #2c2d32;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .presets-foot-label {
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      .presets-foot-links {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: 16px;
+      }
+      .presets-footer .copy-confirm,
+      .presets-footer .field-error {
+        margin: 4px 0 0;
+      }
+      /* ---- T8 part 5: Setup as drawn (board "Setup"). ---- */
+      .pane-setup:not([hidden]) {
+        padding: 0;
+      }
+      .setup-root {
+        display: flex;
+        flex-direction: column;
+        min-height: calc(100vh - var(--tab-bar-height, 44px));
+      }
+      .setup-root > .setup-preview-section {
+        padding: 14px 16px;
+        border-bottom: 1px solid #2c2d32;
+      }
+      .setup-root .setup-preview-wrap {
+        position: relative;
+        margin: 0;
+        padding: 14px 12px;
+        border: 0;
+        border-radius: 10px;
+        background: linear-gradient(#4a443d 0 62%, #2e2b28 62% 100%);
+      }
+      .setup-root .setup-preview-caption {
+        position: absolute;
+        top: 22px;
+        right: 24px;
+        z-index: 1;
+        margin: 0;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: rgba(0, 0, 0, 0.5);
+        color: #d4d5da;
+        font-size: 10px;
+        text-transform: none;
+        letter-spacing: 0;
+      }
+      .setup-body {
+        flex: 1;
+        padding: 6px 16px 0;
+      }
+      .setup-notices {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 8px;
+      }
+      .setup-notices .banner {
+        border-radius: 8px;
+        border: 0;
+      }
+      .setup-root .setup-group {
+        border: 0;
+        border-bottom: 1px solid #2c2d32;
+        border-radius: 0;
+        margin: 0;
+        padding: 14px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .setup-root .setup-group-legend {
+        float: left;
+        width: 100%;
+        padding: 0;
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+        color: #f1f1f3;
+        text-transform: none;
+        letter-spacing: 0;
+      }
+      .setup-root .setup-group-legend + * {
+        clear: both;
+      }
+      .setup-root .form-row {
+        margin: 0;
+        gap: 6px;
+      }
+      .setup-root .form-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #a7a8ae;
+      }
+      .setup-root .form-row input[type='text'],
+      .setup-root .form-row input[type='number'],
+      .setup-root .form-row select {
+        min-height: 42px;
+        padding: 0 12px;
+        border-radius: 9px;
+        font-size: 15px;
+        font-family: inherit;
+      }
+      .setup-root .field-hint,
+      .setup-root .field-error {
+        margin: -6px 0 0;
+        font-size: 12px;
+      }
+      .setup-root .two-col-row {
+        gap: 10px;
+      }
+      .seg {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+        margin: 0;
+        padding: 3px;
+        min-width: 0;
+        border: 1px solid #3a3b41;
+        border-radius: 10px;
+        background: #141518;
+      }
+      button.ctl.seg-btn {
+        flex: 1;
+        min-height: 38px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: #d4d5da;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      button.ctl.seg-btn[aria-pressed='true'] {
+        background: #e9b949;
+        color: #1d1e21;
+        font-weight: 700;
+      }
+      .seg:disabled button.ctl.seg-btn {
+        opacity: 1;
+        cursor: default;
+      }
+      .seg:disabled button.ctl.seg-btn[aria-pressed='false'] {
+        color: #6c6d73;
+      }
+      .seg-note {
+        flex-basis: 100%;
+        margin: 4px 4px 2px !important;
+      }
+      .setup-fold {
+        border-bottom: 1px solid #2c2d32;
+      }
+      .setup-fold-summary {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        min-height: 52px;
+        list-style: none;
+        cursor: pointer;
+      }
+      .setup-fold-summary::-webkit-details-marker {
+        display: none;
+      }
+      .setup-fold-summary:focus-visible {
+        outline: 2px solid #e9b949;
+        outline-offset: 2px;
+      }
+      .setup-fold-title {
+        font-size: 15px;
+        font-weight: 700;
+        flex: none;
+      }
+      .setup-fold-value {
+        min-width: 0;
+        font-size: 13px;
+        color: #a7a8ae;
+        text-align: right;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .setup-fold-value::after {
+        content: ' ›';
+      }
+      .setup-fold[open] .setup-fold-value::after {
+        content: ' ⌄';
+      }
+      .setup-fold-body {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 0 0 16px;
+      }
+      .setup-sub {
+        margin-bottom: -6px;
+      }
+      .setup-fold-body .layout-gallery {
+        margin: 0;
+      }
+      .setup-root .banner-warn[data-testid='setup-not-applied-notice'] {
+        margin: 12px 0 0;
+        border: 0;
+        border-radius: 8px;
+      }
+      .setup-footer {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        margin-top: 14px;
+        padding: 14px 16px 16px;
+        border-top: 1px solid #34353a;
+        background: #202125;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .setup-footer .confirm-box,
+      .setup-footer .copy-confirm {
+        margin: 0;
+      }
+      button.ctl.setup-go {
+        min-height: 52px;
+        border: 0;
+        border-radius: 12px;
+        background: #e9b949;
+        color: #1d1e21;
+        font-size: 16px;
+        font-weight: 700;
+      }
+      button.ctl.setup-go:disabled {
+        background: #3a3b41;
+        color: #8b8c92;
+      }
+      button.ctl.setup-second {
+        min-height: 44px;
+        font-size: 14px;
+      }
+      button.ctl.setup-link {
+        min-height: 40px;
+        border: 0;
+        background: transparent;
+        color: #d4d5da;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      /* Pinned only in a tall dock: below 640 px the preview and a 130 px
+         footer would leave too little room to scroll the fields. */
+      @media (max-height: 639px) {
+        .setup-footer {
+          position: static;
+        }
+      }
       /* ---- T8: Live tab body (boards "Live, manual", "Live, automatic",
          "not connected", "before a count", "count finished", "jump to a
          number", "in a short dock"). ---- */
@@ -1585,9 +1976,9 @@
         </nav>
         <div data-testid="banner-ws" class="banner banner-warn" hidden></div>
         <div data-testid="pane-live" class="pane pane-live"></div>
-        <div data-testid="pane-presets" class="pane" hidden></div>
-        <div data-testid="pane-setup" class="pane" hidden></div>
-        <div data-testid="pane-diagnostics" class="pane" hidden></div>
+        <div data-testid="pane-presets" class="pane pane-presets" hidden></div>
+        <div data-testid="pane-setup" class="pane pane-setup" hidden></div>
+        <div data-testid="pane-diagnostics" class="pane pane-status" hidden></div>
       </div>
     </div>
     <!-- T2: the installer writes live-counter-config.js beside this page with

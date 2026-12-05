@@ -226,6 +226,11 @@ function main(): void {
   const tabs = wireTabs(shell, (name) => {
     activeTab = name;
     onTabActivated?.();
+    // T8 part 5: Setup sets scroll padding for its sticky preview and footer.
+    if (name !== 'setup') {
+      document.documentElement.style.scrollPaddingTop = '';
+      document.documentElement.style.scrollPaddingBottom = '';
+    }
     // `liveHandle` is declared further down; this runs at wiring time too.
     if (name === 'live') reloadLivePresets?.();
     else if (name === 'presets') presetsHandle?.refresh();
@@ -731,6 +736,11 @@ function main(): void {
         tabs.activate('setup');
       },
       onSessionStarted: () => tabs.activate('live'),
+      onNewPreset: () => {
+        // Show Setup first: a hidden pane cannot take focus.
+        tabs.activate('setup');
+        setupHandle?.newPreset();
+      },
     });
 
     // exactOptionalPropertyTypes forbids `{ overlaySilenceMs: undefined }` —

@@ -1372,7 +1372,7 @@ test.describe('Diagnostics view', () => {
       await page.getByTestId('tab-setup').click();
       await page.getByTestId('setup-start').fill('0');
       await page.getByTestId('setup-finish').fill('1000');
-      await page.getByTestId('setup-mode').selectOption('automatic');
+      await page.getByTestId('setup-mode-automatic').click();
       // The fastest available tick (SPEED_LEVELS' own minimum) — the
       // shortest interval in which a still-running timer could land a tick
       // inside the widened window below.
