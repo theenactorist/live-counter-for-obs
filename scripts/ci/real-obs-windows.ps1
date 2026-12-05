@@ -130,10 +130,55 @@ function Start-Obs {
   return $p
 }
 
+# The visible top-level windows of one process, so a dialog OBS opens over
+# its main window (the first-run Auto-Configuration Wizard) can be closed.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class LcWindows {
+  public delegate bool EnumProc(IntPtr hwnd, IntPtr lparam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lparam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wparam, IntPtr lparam);
+  public static List<KeyValuePair<IntPtr, string>> Of(int pid) {
+    var found = new List<KeyValuePair<IntPtr, string>>();
+    EnumWindows(delegate (IntPtr h, IntPtr l) {
+      uint owner;
+      GetWindowThreadProcessId(h, out owner);
+      if (owner == (uint)pid && IsWindowVisible(h)) {
+        var sb = new StringBuilder(512);
+        GetWindowText(h, sb, 512);
+        found.Add(new KeyValuePair<IntPtr, string>(h, sb.ToString()));
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static bool Close(IntPtr hwnd) { return PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+}
+'@
+
 function Show-ObsWindows([System.Diagnostics.Process]$P) {
   if ($P.HasExited) { return }
   $P.Refresh()
   Note "OBS main window: '$($P.MainWindowTitle)' (handle $($P.MainWindowHandle))"
+  foreach ($w in [LcWindows]::Of($P.Id)) { Note "  OBS window: '$($w.Value)' (handle $($w.Key))" }
+}
+
+# Closes every OBS window other than the main one (as Cancel or the X would),
+# so the main window's close is not blocked by a modal dialog.
+function Close-ObsDialogs([System.Diagnostics.Process]$P) {
+  foreach ($w in [LcWindows]::Of($P.Id)) {
+    if ($w.Key -ne $P.MainWindowHandle -and $w.Value -ne '') {
+      Note "Closing the OBS window '$($w.Value)'"
+      $null = [LcWindows]::Close($w.Key)
+      Start-Sleep -Seconds 2
+    }
+  }
 }
 
 # Polite first; Stop-Process only as the CI fallback. Returns polite, forced or exited.
@@ -142,6 +187,8 @@ function Stop-Obs([System.Diagnostics.Process]$P) {
     Note "OBS had already exited (exit code $($P.ExitCode))."
     return 'exited'
   }
+  Show-ObsWindows $P
+  Close-ObsDialogs $P
   Show-ObsWindows $P
   $how = 'polite'
   $asked = $P.CloseMainWindow()
@@ -200,7 +247,8 @@ function Start-ZipServer {
 function Stop-ZipServer([System.Diagnostics.Process]$P) {
   if (-not $P.HasExited) { Stop-Process -Id $P.Id -Force }
   $log = Join-Path $State 'zip-server.log'
-  if (Test-Path -LiteralPath $log) { Note "zip server: $((Read-Text $log).Trim() -replace '\r?\n', '; ')" }
+  # Shared read: this PowerShell still holds the redirect handle.
+  if (Test-Path -LiteralPath $log) { Note "zip server: $((Show-LogLines $log '').Trim() -replace '\r?\n', '; ')" }
 }
 
 # The operator's way: the script text fetched over HTTPS and run by iex, on
