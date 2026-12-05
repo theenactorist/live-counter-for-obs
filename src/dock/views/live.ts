@@ -296,6 +296,10 @@ export function mountLiveView(
   // The controller state the pane currently shows, for onControllerUpdate()'s
   // count-only check. Set by every full render() and by the in-place patch.
   let lastRendered: ControllerState | null = null;
+  // T8 part 8: whether the last full render drew the count as not connected
+  // (the Counting still works card, no key hint). The poll repaints only the
+  // bar, so it redraws in full once when this goes stale.
+  let renderedOffline = false;
 
   // Task 2.12 — Connect card + its Live-empty add-overlay mirror. Whether
   // either feature is even reachable is fixed for this mount's whole
@@ -1157,7 +1161,8 @@ export function mountLiveView(
     block.appendChild(el('div', { 'data-testid': 'progress-line', class: 'sr-only' }, progressLabel(session)));
     root.appendChild(block);
 
-    if (offlineNow()) root.appendChild(renderOfflineCard());
+    renderedOffline = offlineNow();
+    if (renderedOffline) root.appendChild(renderOfflineCard());
     if (finished) root.appendChild(renderFinishedCard(session));
 
     const controls = el('div', { class: 'live-controls' });
@@ -1589,7 +1594,8 @@ export function mountLiveView(
     // no live-root state for a full rebuild to disturb.
     const showingConnectCard =
       controller.getState().session === null && !isConnected() && connectCardEnabled && !connectCardDismissed;
-    if (showingConnectCard) {
+    const offlineStale = controller.getState().session !== null && offlineNow() !== renderedOffline;
+    if (showingConnectCard || offlineStale) {
       render();
     } else {
       updateOverlayBanner();
