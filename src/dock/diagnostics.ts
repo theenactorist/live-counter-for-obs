@@ -18,6 +18,7 @@
 // and therefore any operator text selection inside it, untouched) whenever
 // the current document selection intersects `diag-log` — see `updateLog()`
 // below.
+import type { OnAirConfirm } from './on-air-confirm.js';
 import type { ObsWsClient } from '../protocol/obsws-client.js';
 import type { Bus, BusMessage } from '../protocol/bus.js';
 import type { DockStorage, DockSettings } from '../protocol/persistence.js';
@@ -40,6 +41,8 @@ export interface DiagnosticsViewHandle {
 }
 
 export interface MountDiagnosticsViewOptions {
+  /** T8 part 4: says what viewers will see when Reset everything runs on air. */
+  onAir?: OnAirConfirm;
   client: ObsWsClient;
   bus: Bus;
   storage: DockStorage;
@@ -1471,6 +1474,10 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
 
   const resetAllConfirmBox = el('div', { 'data-testid': 'diag-reset-all-confirm', class: 'confirm-box' });
   resetAllConfirmBox.appendChild(el('span', {}, RESET_ALL_WARNING_TEXT));
+  // T8 part 4: on air, the confirm also says what viewers will see.
+  const resetAllOnAir = el('div', { 'data-testid': 'reset-all-on-air', class: 'sheet-warn' });
+  resetAllOnAir.hidden = true;
+  resetAllConfirmBox.appendChild(resetAllOnAir);
   const resetAllConfirmBtn = button('reset-all-confirm', 'Yes, reset everything');
   const resetAllCancelBtn = button('reset-all-cancel', 'Cancel');
   resetAllConfirmBox.append(resetAllConfirmBtn, resetAllCancelBtn);
@@ -1487,6 +1494,9 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   root.appendChild(resetAllDone);
 
   resetAllBtn.addEventListener('click', () => {
+    const onAir = opts.onAir?.onAir() ?? false;
+    resetAllOnAir.hidden = !onAir;
+    resetAllOnAir.textContent = onAir && opts.onAir ? opts.onAir.line('Viewers will see the counter leave the screen.') : '';
     resetAllConfirmBox.hidden = false;
   });
   resetAllCancelBtn.addEventListener('click', () => {

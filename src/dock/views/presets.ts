@@ -22,6 +22,7 @@
 // loadPresets) that every other persisted preset goes through, all-or-
 // nothing, before assigning fresh ids and merging against another fresh
 // `loadPresets()` fetch.
+import type { OnAirConfirm } from '../on-air-confirm.js';
 import { startPresetSession } from '../start-preset.js';
 import type { Preset } from '../../engine/types.js';
 import { rangeOf } from '../../engine/types.js';
@@ -41,6 +42,8 @@ export interface PresetsViewHandle {
 
 export interface MountPresetsViewOptions {
   controller: SessionController;
+  /** T8 part 4: the panel's one live-safety confirm. */
+  onAir?: OnAirConfirm;
   storage: DockStorage;
   onLoadPreset: (preset: Preset) => void;
   onSessionStarted: () => void;
@@ -180,7 +183,14 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
       render();
       return;
     }
-    startFromPreset(preset);
+    // T8 part 4: on air, Start asks first; off air it starts at once.
+    const go = (): void => startFromPreset(preset);
+    if (opts.onAir) {
+      opts.onAir.guard(
+        { title: `Start ${preset.title} on air?`, sees: `Viewers will see the counter appear at ${preset.startValue}.`, go: 'Start' },
+        go,
+      );
+    } else go();
   }
 
   // Review fix (Important 3): both mutations below re-fetch the current
@@ -400,6 +410,17 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
         `A session is already active. Restart at ${rc.preset.startValue}, or keep the current value (${rc.currentValue})?`,
       ),
     );
+    // T8 part 4: this confirm already asks first; on air it also says what
+    // viewers will see.
+    if (opts.onAir?.onAir()) {
+      box.appendChild(
+        el(
+          'div',
+          { 'data-testid': 'replace-on-air', class: 'sheet-warn' },
+          opts.onAir.line(`Viewers will see ${rc.currentValue} change to ${rc.preset.startValue} if you restart.`),
+        ),
+      );
+    }
     if (rc.willClamp) {
       const clamped = Math.min(Math.max(rc.currentValue, rc.lo), rc.hi);
       box.appendChild(

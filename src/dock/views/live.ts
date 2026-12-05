@@ -47,7 +47,8 @@ import type { Bus, BusMessage } from '../../protocol/bus.js';
 import { generateNonce } from '../../protocol/bus.js';
 import type { ObsWsClient } from '../../protocol/obsws-client.js';
 import type { DockSettings } from '../../protocol/persistence.js';
-import { chipFrom, liveSafetyArmed, type LiveStatusTracker, type LiveStatusSnapshot, type ChipState } from '../live-status.js';
+import { chipFrom, type LiveStatusTracker, type LiveStatusSnapshot, type ChipState } from '../live-status.js';
+import type { OnAirConfirm, OnAirRequest } from '../on-air-confirm.js';
 import { barFrom, type BarView } from '../status-bar.js';
 import {
   addOverlayButtonState,
@@ -73,6 +74,8 @@ export interface LiveViewHandle {
   destroy(): void;
   /** T8: repaint now (main.ts calls it when the reported +1 key changes). */
   refresh(): void;
+  /** T8: re-read the presets the before-a-count board lists (tab opened). */
+  reloadPresets(): void;
 }
 
 // How long the "overlay not rendering" banner waits without a hello/
@@ -100,26 +103,12 @@ const CONNECT_UNREACHABLE_TEXT = 'OBS WebSocket server is off. Tools → WebSock
 const CONNECT_AUTH_FAILED_TEXT = "That password wasn't accepted. Copy it from Show Connect Info.";
 const CONNECT_CONNECTING_TEXT = 'Connecting…';
 
-// Task 3.3 (AC 14) — the live-safety confirm's two locked variants (brief).
-// Which one shows is entirely a property of the CURRENT liveSafetyArmed
-// snapshot at render time (see `renderSafetyConfirm` below): the primary
-// variant whenever the merged `active` fact is definitely `true` (the source
-// really is live in Program), the Studio-mode-off variant for the OTHER way
-// `liveSafetyArmed` can be true — nothing can say either way AND Studio Mode
-// itself is off, so "no evidence" cannot be treated as safe.
-const SAFETY_TEXT_LIVE = 'The counter source is live in Program. This change is visible to your audience immediately.';
-const SAFETY_TEXT_STUDIO_OFF =
-  "Studio Mode is off and the counter's live state is unknown. This change may be visible immediately.";
-
 interface LiveUiState {
   jumpOpen: boolean;
   jumpValue: string;
-  resetConfirmOpen: boolean;
+  /** T8 part 4: the End count sheet, shown only while on air. */
   endConfirmOpen: boolean;
   recoveredDismissed: boolean;
-  // Task 3.3 (AC 14) — the live-safety blocking confirm gating Show/Reset/
-  // Jump while `liveSafetyArmed()` and not yet acknowledged this session.
-  safetyConfirmOpen: boolean;
 }
 
 // Task 2.12 — the Connect card's own local form state (kept separate from
@@ -163,6 +152,8 @@ interface LiveAddOverlayUiState {
 
 export interface MountLiveViewOptions {
   overlaySilenceMs?: number;
+  /** T8 part 4: the panel's one live-safety confirm (on-air-confirm.ts). */
+  onAir?: OnAirConfirm;
   /**
    * "Is the dock's obs-websocket client identified right now?" — drives the
    * status chip's UNKNOWN state (contracts:status-chip-no-unknown). Omitted
@@ -268,54 +259,23 @@ export function mountLiveView(
   const ui: LiveUiState = {
     jumpOpen: false,
     jumpValue: '',
-    resetConfirmOpen: false,
     endConfirmOpen: false,
     recoveredDismissed: false,
-    safetyConfirmOpen: false,
   };
 
-  // Task 3.3 — "acknowledged this session" state (brief: in-memory, never
-  // persisted; a dock reload re-asking is explicitly acceptable/safe-side).
-  // `safetyAcked` starts false on every mount (a reload IS a fresh mount, so
-  // this needs no separate reset story of its own).
-  //
-  // Gate fix wave (I-1/I-2) — reset (along with `ui.safetyConfirmOpen` and
-  // `pendingSafetyAction` just below) by `resetSafetyState()`, called from
-  // render() on either of two transitions: the session IDENTITY changing
-  // (`state.sessionEpoch` — see controller.ts's own doc comment on that
-  // field — ticks up only inside `startSession()`, i.e. a genuinely NEW
-  // session: Presets' Restart-over-an-active-session, Setup's "Start
-  // session" (Replace, over an active one), the devhook) or the session ENDING
-  // (non-null -> null). Neither a plain null -> non-null check (the OLD
-  // rule, I-1) nor object identity can tell "still this session" from "a new
-  // one" on their own: Presets' Restart and Setup's Start both replace an
-  // ALREADY-active session without ever passing through null, and every
-  // accepted dispatch (reconfigure included) replaces the `Session` object
-  // wholesale regardless of whether it's the same session or not — Session
-  // itself carries no id to compare (engine/types.ts). The session-END half
-  // additionally clears `ui.safetyConfirmOpen`/`pendingSafetyAction` (I-2):
-  // without it, a guarded action opened but never resolved (Continue/Cancel)
-  // before an unguarded End stayed pending — the NEXT session's first render
-  // would re-open that stale confirm unprompted, and Continuing it would
-  // both replay the PRIOR session's captured dispatch closure into the new
-  // one and silently grant the new session's own ack.
-  //
-  // `sessionWasActive`/`lastSeenSessionEpoch` both seed from whatever the
-  // CONTROLLER's state already is at this exact mount (recovered session and
-  // all), so a mount that starts with a session already live does not
-  // mistake its own first render for either transition.
-  let safetyAcked = false;
-  let pendingSafetyAction: (() => void) | null = null;
+  // T8 part 4: an open live-safety confirm or End sheet belongs to the
+  // session it was opened for. When the session IDENTITY changes
+  // (`state.sessionEpoch` ticks up only inside `startSession()`) or the
+  // session ENDS (say from a hotkey while the sheet is open), both close
+  // without running, so nothing opened for one session lands on the next
+  // (gate fix I-2, kept). Seeded from the controller at mount, so a mount
+  // with a recovered session does not mistake its first render for either.
   let sessionWasActive = controller.getState().session !== null;
   let lastSeenSessionEpoch = controller.getState().sessionEpoch;
 
-  // Gate fix wave (I-1/I-2) — the one place every guard-state field resets;
-  // see the doc comment on `safetyAcked` just above for exactly which two
-  // transitions call this and why both fixes live in the same seam.
   function resetSafetyState(): void {
-    safetyAcked = false;
-    ui.safetyConfirmOpen = false;
-    pendingSafetyAction = null;
+    opts.onAir?.close();
+    ui.endConfirmOpen = false;
   }
 
   // Review fix (Important 2): a settings-save reconnect (main.ts's boot())
@@ -411,33 +371,16 @@ export function mountLiveView(
     render();
   }
 
-  // Task 3.3 (AC 14) — the ONE gate every guarded action (Show, Reset, Jump)
-  // routes through. Armed (per the locked `liveSafetyArmed`) and not yet
-  // acknowledged this session: hold `action` as the pending continuation,
-  // open the confirm, and stop — `action` runs only once `safety-proceed`
-  // fires it (see `renderSafetyConfirm`). Anything else (not armed; no
-  // tracker at all; already acknowledged this session) runs `action`
-  // immediately, exactly as if this guard were not here. No tracker
-  // (`opts.liveStatus` omitted) can never be "armed" — the same
-  // fail-safe-as-absent posture every other `opts.liveStatus?.` call site in
-  // this file already takes.
-  function guardLiveSafety(action: () => void): void {
-    const snap = opts.liveStatus?.snapshot();
-    if (snap && liveSafetyArmed(snap) && !safetyAcked) {
-      pendingSafetyAction = action;
-      ui.safetyConfirmOpen = true;
-      render();
-      // 2026-09-25 review, item 6: the box renders last, below Reset/End, so
-      // in a short dock it can open out of sight. Bring it into view and put
-      // focus on Cancel. render()'s focus restore keeps Cancel focused across
-      // later re-renders. No backdrop, and +1/-1 stay usable (PRD §8.11).
-      const box = container.querySelector<HTMLElement>('[data-testid="live-safety-confirm"]');
-      const cancel = container.querySelector<HTMLButtonElement>('[data-testid="safety-cancel"]');
-      cancel?.focus({ preventScroll: true });
-      box?.scrollIntoView({ block: 'nearest' });
-      return;
-    }
-    action();
+  // T8 part 4: every guarded action (Show, Start, Start again) goes through
+  // the panel's one confirm. Off air, or with no confirm wired in (tests that
+  // mount the view alone), it runs at once.
+  function guard(req: OnAirRequest, action: () => void): void {
+    if (opts.onAir) opts.onAir.guard(req, action);
+    else action();
+  }
+
+  function onAirNow(): boolean {
+    return opts.onAir?.onAir() ?? false;
   }
 
   function render(): void {
@@ -571,7 +514,7 @@ export function mountLiveView(
 
   // T8 (board "Live, before a count"): the last used preset as one big
   // Start, the other presets each with Start, and + New count. The presets
-  // load once per mount and again whenever a count ends.
+  // load on mount, whenever a count ends, and whenever the Live tab opens.
   let idlePresets: Preset[] | null = null;
   let idlePresetsLoading = false;
   let lastPresetId: string | null = controller.getState().session?.presetId ?? null;
@@ -588,6 +531,14 @@ export function mountLiveView(
       () => {
         idlePresetsLoading = false;
       },
+    );
+  }
+
+  // T8 part 4: Start from the before-a-count board asks first on air.
+  function startFromIdle(p: Preset): void {
+    guard(
+      { title: `Start ${p.title} on air?`, sees: `Viewers will see the counter appear at ${formatValue(p.startValue)}.`, go: 'Start' },
+      () => opts.startPreset?.(p),
     );
   }
 
@@ -610,7 +561,7 @@ export function mountLiveView(
       big.appendChild(el('span', { class: 'live-start-kicker' }, known ? 'LAST USED' : 'MOST RECENT'));
       big.appendChild(el('span', { class: 'live-start-name' }, `Start ${first.title}`));
       big.appendChild(el('span', { class: 'live-start-detail' }, presetSummary(first)));
-      big.addEventListener('click', () => opts.startPreset?.(first));
+      big.addEventListener('click', () => startFromIdle(first));
       wrap.appendChild(big);
 
       const others = list.filter((p) => p.id !== first.id);
@@ -624,7 +575,7 @@ export function mountLiveView(
           words.appendChild(el('span', { class: 'live-preset-detail' }, `${p.startValue} to ${p.finishValue}, ${p.mode}`));
           li.appendChild(words);
           const start = button('live-preset-start', 'Start', { extraClass: 'btn-outline-gold' });
-          start.addEventListener('click', () => opts.startPreset?.(p));
+          start.addEventListener('click', () => startFromIdle(p));
           li.appendChild(start);
           ul.appendChild(li);
         }
@@ -1056,7 +1007,10 @@ export function mountLiveView(
         dispatch({ type: 'hideOverlay', nonce: generateNonce() });
         return;
       }
-      guardLiveSafety(() => dispatch({ type: 'showOverlay', nonce: generateNonce() }));
+      guard(
+        { title: 'Show the counter on air?', sees: `Viewers will see ${formatValue(session.currentValue)} appear on screen.`, go: 'Show', wide: true },
+        () => dispatch({ type: 'showOverlay', nonce: generateNonce() }),
+      );
     });
     bar.appendChild(showHide);
 
@@ -1219,9 +1173,7 @@ export function mountLiveView(
     root.appendChild(renderLiveFooter(session, finished));
 
     if (ui.jumpOpen) root.appendChild(renderJumpSheet(session, lo, hi));
-    if (ui.resetConfirmOpen) root.appendChild(renderResetConfirm());
-    if (ui.endConfirmOpen) root.appendChild(renderEndConfirm());
-    if (ui.safetyConfirmOpen) root.appendChild(renderSafetyConfirm());
+    if (ui.endConfirmOpen) root.appendChild(renderEndConfirm(session));
 
     return root;
   }
@@ -1369,8 +1321,13 @@ export function mountLiveView(
     }
     const end = button('btn-end', 'End count', { extraClass: 'live-link live-link-danger' });
     end.addEventListener('click', () => {
+      // T8 part 4: End always opens its sheet, because it is also a choice
+      // (clear the overlay, or keep the last number up). On air the sheet
+      // says so and says what viewers will see.
+      ui.jumpOpen = false;
       ui.endConfirmOpen = true;
       render();
+      container.querySelector<HTMLButtonElement>('[data-testid="end-cancel"]')?.focus({ preventScroll: true });
     });
     foot.appendChild(end);
     return foot;
@@ -1381,11 +1338,20 @@ export function mountLiveView(
   function renderStartAgainButton(extraClass = 'live-link'): HTMLButtonElement {
     const reset = button('btn-reset', 'Start again', { extraClass });
     reset.addEventListener('click', () => {
+      const session = controller.getState().session;
+      if (session === null) return;
       ui.jumpOpen = false;
-      guardLiveSafety(() => {
-        ui.resetConfirmOpen = true;
-        render();
-      });
+      ui.jumpValue = '';
+      render();
+      // T8 part 4: off air, Start again acts at once; on air it asks first.
+      guard(
+        {
+          title: 'Start again on air?',
+          sees: `Viewers will see ${formatValue(session.currentValue)} change to ${formatValue(session.startValue)}.`,
+          go: 'Start again',
+        },
+        () => dispatch({ type: 'reset', nonce: generateNonce() }),
+      );
     });
     return reset;
   }
@@ -1473,85 +1439,62 @@ export function mountLiveView(
     return layer;
   }
 
-  function renderResetConfirm(): HTMLElement {
-    const box = el('div', { 'data-testid': 'reset-confirm', class: 'confirm-box' });
-    box.appendChild(el('span', {}, 'Reset to start value?'));
-    const yes = button('reset-yes', 'Yes, reset');
-    yes.addEventListener('click', () => {
-      ui.resetConfirmOpen = false;
-      dispatch({ type: 'reset', nonce: generateNonce() });
-    });
-    const no = button('reset-no', 'Cancel');
-    no.addEventListener('click', () => {
-      ui.resetConfirmOpen = false;
+  // T8 part 4: the End count sheet. Two ways out: the overlay clears, or the
+  // last number stays up. On air it says what viewers will see.
+  function renderEndConfirm(session: Session): HTMLElement {
+    const layer = el('div', { class: 'sheet-layer', 'data-testid': 'end-sheet' });
+    const backdrop = el('div', { class: 'sheet-backdrop' });
+    backdrop.addEventListener('click', () => {
+      ui.endConfirmOpen = false;
       render();
     });
-    box.appendChild(yes);
-    box.appendChild(no);
-    return box;
-  }
-
-  function renderEndConfirm(): HTMLElement {
-    const box = el('div', { 'data-testid': 'end-confirm', class: 'confirm-box' });
-    box.appendChild(el('span', {}, 'End session: keep the overlay showing its last value, or hide it?'));
-    const keep = button('end-keep', 'End, keep overlay');
-    keep.addEventListener('click', () => {
-      ui.endConfirmOpen = false;
-      dispatch({ type: 'endSession', keepOverlay: true, nonce: generateNonce() });
+    layer.appendChild(backdrop);
+    const box = el('div', {
+      class: 'sheet',
+      role: 'alertdialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'end-title',
+      'data-testid': 'end-confirm',
     });
-    const hide = button('end-hide', 'End, hide overlay');
+    const onAir = onAirNow();
+    box.dataset.certain = 'true';
+    if (onAir) {
+      const head = el('div', { class: 'sheet-onair-head' });
+      head.appendChild(el('span', { class: 'sheet-onair-tag' }, 'ON AIR'));
+      box.appendChild(head);
+    }
+    box.appendChild(el('h2', { class: 'sheet-title', id: 'end-title' }, onAir ? 'End the count on air?' : 'End the count?'));
+    const v = formatValue(session.currentValue);
+    box.appendChild(
+      el(
+        'p',
+        { class: 'sheet-text', 'data-testid': 'end-text' },
+        onAir
+          ? `Viewers will see the counter leave the screen, or ${v} stay up if you keep it.`
+          : `The overlay clears, or keeps ${v} showing.`,
+      ),
+    );
+    const hide = button('end-hide', 'End and hide', { extraClass: 'sheet-go sheet-danger' });
     hide.addEventListener('click', () => {
       ui.endConfirmOpen = false;
       dispatch({ type: 'endSession', keepOverlay: false, nonce: generateNonce() });
     });
-    // 2026-09-25 review, item 1: a way back out, same as reset-no.
-    const cancel = button('end-cancel', 'Cancel');
+    const keep = button('end-keep', `End, keep ${v} showing`, { extraClass: 'sheet-cancel' });
+    keep.addEventListener('click', () => {
+      ui.endConfirmOpen = false;
+      dispatch({ type: 'endSession', keepOverlay: true, nonce: generateNonce() });
+    });
+    const actions = el('div', { class: 'sheet-actions sheet-actions-stack' });
+    actions.append(hide, keep);
+    box.appendChild(actions);
+    const cancel = button('end-cancel', 'Cancel', { extraClass: 'live-link' });
     cancel.addEventListener('click', () => {
       ui.endConfirmOpen = false;
       render();
     });
-    box.appendChild(keep);
-    box.appendChild(hide);
     box.appendChild(cancel);
-    return box;
-  }
-
-  // Task 3.3 (AC 14) — text is picked from the CURRENT tracker snapshot at
-  // render time (not one frozen when the guard first opened): both variants
-  // describe "why this is armed right now", and re-deriving it here is one
-  // fewer piece of state to keep in sync for the rare case that the
-  // underlying fact changes while the confirm happens to still be open.
-  function renderSafetyConfirm(): HTMLElement {
-    const snap = opts.liveStatus?.snapshot();
-    const studioModeOffVariant = snap !== undefined && snap.studioMode === false && mergedActiveFromSnapshot(snap) !== true;
-
-    const box = el('div', { 'data-testid': 'live-safety-confirm', class: 'confirm-box' });
-    box.appendChild(el('span', {}, studioModeOffVariant ? SAFETY_TEXT_STUDIO_OFF : SAFETY_TEXT_LIVE));
-
-    const proceed = button('safety-proceed', "Continue (don't ask again this session)");
-    proceed.addEventListener('click', () => {
-      safetyAcked = true;
-      ui.safetyConfirmOpen = false;
-      const action = pendingSafetyAction;
-      pendingSafetyAction = null;
-      // The pending action (dispatch(showOverlay/jump), or "open the reset
-      // confirm") always ends in its own render() — directly, or via
-      // dispatch()'s own unconditional one — so no extra render() is needed
-      // here beyond what running it already produces.
-      action?.();
-    });
-    const cancel = button('safety-cancel', 'Cancel');
-    cancel.addEventListener('click', () => {
-      // "Cancel does nothing" (brief) — the pending action is dropped
-      // entirely, never run, and acknowledgment is NOT granted: the very
-      // next guarded action re-opens this same confirm.
-      ui.safetyConfirmOpen = false;
-      pendingSafetyAction = null;
-      render();
-    });
-    box.appendChild(proceed);
-    box.appendChild(cancel);
-    return box;
+    layer.appendChild(box);
+    return layer;
   }
 
   function onKeydown(e: KeyboardEvent): void {
@@ -1698,6 +1641,9 @@ export function mountLiveView(
   return {
     refresh(): void {
       render();
+    },
+    reloadPresets(): void {
+      if (controller.getState().session === null) loadIdlePresets();
     },
     destroy(): void {
       destroyed = true;

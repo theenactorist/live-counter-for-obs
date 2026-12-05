@@ -78,6 +78,37 @@ async function connectTestBus(port: number): Promise<{ bus: Bus; close: () => vo
 }
 
 test.describe('Diagnostics view', () => {
+  // T8 part 4: Reset everything keeps its own confirm (it wipes data), and
+  // on air that confirm also says what viewers will see.
+  test('Reset everything on air: its confirm adds what viewers will see; off air it does not', async ({ page }) => {
+    const name = 'Live Counter Overlay';
+    const mock = await startMockObs({
+      inputs: [{ inputName: name, inputKind: 'browser_source', inputSettings: { url: OVERLAY_SOURCE_URL } }],
+    });
+    try {
+      await page.goto(`${DOCK_URL}?wsPort=${mock.port}&devhook=1&livePollMs=200`);
+      await page.waitForFunction(() => Boolean((window as unknown as { __lc?: unknown }).__lc));
+      await page.evaluate((cfg) => {
+        (window as unknown as { __lc: { startSession: (c: unknown) => void } }).__lc.startSession(cfg);
+      }, { startValue: 0, finishValue: 10, mode: 'manual' as const });
+      await page.getByTestId('tab-diagnostics').click();
+      await page.getByTestId('diag-reset-all').click();
+      await expect(page.getByTestId('reset-all-on-air')).toBeHidden();
+      await page.getByTestId('reset-all-cancel').click();
+
+      mock.setSourceActive(name, { active: true });
+      await page.getByTestId('tab-live').click();
+      await expect(page.getByTestId('status-chip')).toHaveText('ON AIR', { timeout: 3000 });
+      await page.getByTestId('tab-diagnostics').click();
+      await page.getByTestId('diag-reset-all').click();
+      await expect(page.getByTestId('reset-all-on-air')).toBeVisible();
+      await expect(page.getByTestId('reset-all-on-air')).toHaveText('On air: viewers will see the counter leave the screen.');
+      await page.getByTestId('reset-all-cancel').click();
+    } finally {
+      await mock.close();
+    }
+  });
+
   test('banner-ws click deep-links to the Diagnostics tab', async ({ page }) => {
     // Nothing listens on this port — banner-ws shows within its 3s grace window.
     await openDock(page, { port: 39433, devhook: false });

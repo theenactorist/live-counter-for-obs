@@ -34,10 +34,11 @@ async function connectTestBus(port: number): Promise<{ bus: Bus; close: () => vo
   return { bus, close: () => client.close() };
 }
 
-async function openDock(page: Page, opts: { port: number; devhook?: boolean }): Promise<void> {
+async function openDock(page: Page, opts: { port: number; devhook?: boolean; livePollMs?: number }): Promise<void> {
   const params = new URLSearchParams();
   params.set('wsPort', String(opts.port));
   if (opts.devhook !== false) params.set('devhook', '1');
+  if (opts.livePollMs !== undefined) params.set('livePollMs', String(opts.livePollMs));
   await page.goto(`${DOCK_URL}?${params.toString()}`);
 }
 
@@ -320,109 +321,111 @@ test.describe('dock Setup + Presets views', () => {
   // Fixed by resetting on the session's IDENTITY changing
   // (`ControllerState.sessionEpoch`, bumped only inside `startSession()`),
   // not merely on null -> non-null (see controller.ts/views/live.ts).
-  test('safety ack does not survive a Presets Start-Restart over an active session (gate fix I-1)', async ({ page }) => {
-    // studioModeEnabled defaults false and no browser_source input is seeded
-    // — merged `active` stays null for the whole test, so the guard arms via
-    // the Studio-Mode-off secondary branch (same technique as live.spec.ts's
-    // "studio-mode-off secondary case" test) with no ws-activity setup
-    // needed.
-    const mock = await startMockObs();
+  // T8 part 4: on air, Start from Presets and Setup asks first and says what
+  // viewers will see; the replace confirms (which already ask) add the line.
+  test('on air: Start from Presets and Setup asks first; the replace confirms say what viewers will see', async ({ page }) => {
+    const OVERLAY_INPUT_NAME = 'Live Counter Overlay';
+    const mock = await startMockObs({
+      inputs: [{ inputName: OVERLAY_INPUT_NAME, inputKind: 'browser_source', inputSettings: { url: OVERLAY_URL } }],
+    });
     try {
-      await openDock(page, { port: mock.port, devhook: false });
-      await fillCoreSetupFields(page, { start: 0, finish: 10, title: 'Restart Target' });
+      await openDock(page, { port: mock.port, devhook: false, livePollMs: 200 });
+      await fillCoreSetupFields(page, { start: 5, finish: 10, title: 'Sunday service' });
       await page.getByTestId('setup-save').click();
+      mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
 
-      // Session A.
-      await page.getByTestId('tab-setup').click();
-      await page.getByTestId('setup-start').fill('0');
-      await page.getByTestId('setup-finish').fill('50');
-      await page.getByTestId('setup-start-session').click();
-
-      await expect.poll(() => mock.requestLog.filter((t) => t === 'GetStudioModeEnabled').length).toBeGreaterThanOrEqual(1);
-      await page.waitForTimeout(100);
-
-      const showHide = page.getByTestId('btn-show-hide');
       const confirm = page.getByTestId('live-safety-confirm');
-      await showHide.click(); // Hide (unguarded)
-      await showHide.click(); // Show — armed: acknowledge for session A
-      await expect(confirm).toBeVisible();
+      // Presets, no count running: asks, Cancel does nothing.
+      await page.getByTestId('tab-presets').click();
+      await expect
+        .poll(async () => {
+          await page.getByTestId('preset-start').click();
+          return confirm.count();
+        }, { timeout: 5000 })
+        .toBe(1);
+      await expect(confirm).toContainText('Start Sunday service on air?');
+      await expect(page.getByTestId('live-safety-text')).toHaveText('Viewers will see the counter appear at 5.');
+      await page.getByTestId('safety-cancel').click();
+      await expect(confirm).toHaveCount(0);
+      await expect(page.getByTestId('tab-presets')).toHaveClass(/active/);
+
+      // Start goes through.
+      await page.getByTestId('preset-start').click();
       await page.getByTestId('safety-proceed').click();
-      await expect(confirm).toHaveCount(0);
+      await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
+      await expect(page.getByTestId('current-value')).toHaveText('5');
 
-      // Acknowledged within session A: no confirm on a second guarded action.
-      await showHide.click(); // Hide
-      await showHide.click(); // Show
-      await expect(confirm).toHaveCount(0);
-
-      // Restart OVER the still-active session A via Presets, WITHOUT ending
-      // it first — the exact real path the finding names.
+      // Presets over a running count: the replace confirm, with the on-air line.
+      await page.getByTestId('btn-plus').click();
       await page.getByTestId('tab-presets').click();
       await page.getByTestId('preset-start').click();
       await expect(page.getByTestId('preset-replace-confirm')).toBeVisible();
-      await page.getByTestId('preset-restart').click();
-      await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
+      await expect(page.getByTestId('replace-on-air')).toHaveText('On air: viewers will see 6 change to 5 if you restart.');
+      await page.getByTestId('preset-replace-cancel').click();
 
-      // Session B's first guarded action must confirm again — the ack from
-      // session A must not have carried over.
-      await expect(showHide).toHaveText('Hide'); // fresh session default (overlayVisible true)
-      await showHide.click(); // Hide
-      await showHide.click(); // Show — must re-arm
-      await expect(confirm).toBeVisible();
+      // Setup over a running count: same.
+      await page.getByTestId('tab-setup').click();
+      await page.getByTestId('setup-start-session').click();
+      await expect(page.getByTestId('setup-start-confirm')).toBeVisible();
+      await expect(page.getByTestId('replace-on-air')).toContainText('On air: viewers will see the count go back to');
+      await page.getByTestId('setup-start-cancel').click();
+
+      // Setup with no count running: asks first.
+      await page.getByTestId('tab-live').click();
+      await page.getByTestId('btn-end').click();
+      await page.getByTestId('end-hide').click();
+      await page.getByTestId('tab-setup').click();
+      await page.getByTestId('setup-start').fill('0');
+      await page.getByTestId('setup-start-session').click();
+      await expect(confirm).toContainText('Start counting on air?');
+      await expect(page.getByTestId('live-safety-text')).toHaveText('Viewers will see the counter appear at 0.');
+      await page.getByTestId('safety-proceed').click();
+      await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
+      await expect(page.getByTestId('current-value')).toHaveText('0');
     } finally {
       await mock.close();
     }
   });
 
-  // Gate fix wave (I-1) — the other half of the same fix: "Update session"
-  // (reconfigure) continues the SAME session on purpose and must NOT re-arm
-  // the ack, while Setup's own "Start session" (Replace, over an active
-  // session) genuinely starts a new one and MUST re-arm it, even with no End
-  // in between.
-  test('Update session (reconfigure) keeps the safety ack; Setup Start session over an active session re-arms it (gate fix I-1)', async ({
-    page,
-  }) => {
+  test('on air: Start from the Live tab before a count asks first', async ({ page }) => {
+    const OVERLAY_INPUT_NAME = 'Live Counter Overlay';
+    const mock = await startMockObs({
+      inputs: [{ inputName: OVERLAY_INPUT_NAME, inputKind: 'browser_source', inputSettings: { url: OVERLAY_URL } }],
+    });
+    try {
+      await openDock(page, { port: mock.port, devhook: false, livePollMs: 200 });
+      await fillCoreSetupFields(page, { start: 3, finish: 10, title: 'Hallelujah' });
+      await page.getByTestId('setup-save').click();
+      mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
+      await page.getByTestId('tab-live').click();
+      await page.waitForTimeout(600); // the 200 ms poll lands the ON AIR fact
+      const start = page.getByTestId('live-start-last');
+      await expect(start).toContainText('Start Hallelujah');
+      await start.click();
+      const confirm = page.getByTestId('live-safety-confirm');
+      await expect(confirm).toContainText('Start Hallelujah on air?');
+      await expect(page.getByTestId('live-safety-text')).toHaveText('Viewers will see the counter appear at 3.');
+      await page.getByTestId('safety-proceed').click();
+      await expect(page.getByTestId('current-value')).toHaveText('3');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test('off air: Start from Presets and Setup starts at once, with no on-air line', async ({ page }) => {
     const mock = await startMockObs();
     try {
       await openDock(page, { port: mock.port, devhook: false });
-
-      await page.getByTestId('tab-setup').click();
-      await page.getByTestId('setup-start').fill('0');
-      await page.getByTestId('setup-finish').fill('50');
-      await page.getByTestId('setup-start-session').click();
-
-      await expect.poll(() => mock.requestLog.filter((t) => t === 'GetStudioModeEnabled').length).toBeGreaterThanOrEqual(1);
-      await page.waitForTimeout(100);
-
-      const showHide = page.getByTestId('btn-show-hide');
-      const confirm = page.getByTestId('live-safety-confirm');
-      await showHide.click(); // Hide
-      await showHide.click(); // Show — armed
-      await expect(confirm).toBeVisible();
-      await page.getByTestId('safety-proceed').click();
-      await expect(confirm).toHaveCount(0);
-
-      // Update session (reconfigure) on the SAME session — must NOT re-arm.
-      await page.getByTestId('tab-setup').click();
-      await page.getByTestId('setup-finish').fill('60');
-      await page.getByTestId('setup-update-session').click();
+      await fillCoreSetupFields(page, { start: 0, finish: 10, title: 'Off air' });
+      await page.getByTestId('setup-save').click();
+      await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-start').click();
+      await expect(page.getByTestId('live-safety-confirm')).toHaveCount(0);
       await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
-
-      await showHide.click(); // Hide
-      await showHide.click(); // Show — still acknowledged, no confirm
-      await expect(confirm).toHaveCount(0);
-
-      // Setup "Start session" over this still-active session (confirmed with
-      // Replace) is a genuinely new session, so it must re-arm.
-      await page.getByTestId('tab-setup').click();
-      await page.getByTestId('setup-start').fill('0');
-      await page.getByTestId('setup-finish').fill('20');
-      await page.getByTestId('setup-start-session').click();
-      await page.getByTestId('setup-start-replace').click();
-      await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
-
-      await showHide.click(); // Hide
-      await showHide.click(); // Show — must re-arm
-      await expect(confirm).toBeVisible();
+      await page.getByTestId('tab-presets').click();
+      await page.getByTestId('preset-start').click();
+      await expect(page.getByTestId('preset-replace-confirm')).toBeVisible();
+      await expect(page.getByTestId('replace-on-air')).toHaveCount(0);
     } finally {
       await mock.close();
     }

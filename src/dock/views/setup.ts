@@ -47,6 +47,7 @@
 // Escaping discipline: template (label) text and titles are operator
 // content — every dynamic string this view renders goes through
 // `textContent`/`.value`, never `innerHTML`.
+import type { OnAirConfirm } from '../on-air-confirm.js';
 import type { Preset, StyleConfig, AnimationConfig, CompletionConfig, Mode, OverlayLayout, Session } from '../../engine/types.js';
 import { SPEED_LEVELS, isValidCountValue, isPreset, PRESET_SCHEMA_VERSION, MAX_VALUE } from '../../engine/types.js';
 import { applyCommand, type SessionConfig } from '../../engine/counter.js';
@@ -166,6 +167,8 @@ export interface SetupViewHandle {
 
 export interface MountSetupViewOptions {
   controller: SessionController;
+  /** T8 part 4: the panel's one live-safety confirm. */
+  onAir?: OnAirConfirm;
   storage: DockStorage;
   onSessionStarted: () => void;
   /** OVERLAY-2: the OBS canvas size, or null when it has not been read. */
@@ -1206,7 +1209,14 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       box?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    startSessionNow();
+    // T8 part 4: on air, Start asks first; off air it starts at once.
+    if (opts.onAir) {
+      const startAt = parseIntStrict(ui.startValue) ?? 0;
+      opts.onAir.guard(
+        { title: 'Start counting on air?', sees: `Viewers will see the counter appear at ${startAt}.`, go: 'Start' },
+        startSessionNow,
+      );
+    } else startSessionNow();
   }
 
   function startSessionNow(): void {
@@ -1826,6 +1836,16 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
           'To apply these settings and keep the count, use Update session instead.',
       ),
     );
+    // T8 part 4: on air, also say what viewers will see.
+    if (opts.onAir?.onAir()) {
+      box.appendChild(
+        el(
+          'div',
+          { 'data-testid': 'replace-on-air', class: 'sheet-warn' },
+          opts.onAir.line(`Viewers will see the count go back to ${parseIntStrict(ui.startValue) ?? 0}.`),
+        ),
+      );
+    }
     const replace = button('setup-start-replace', 'Replace', { disabled: !canStart() });
     replace.addEventListener('click', () => {
       ui.startConfirmOpen = false;

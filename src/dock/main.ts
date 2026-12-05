@@ -19,6 +19,7 @@ import { DockStorage, type DockSettings } from '../protocol/persistence.js';
 import { AutoTimer } from './timer.js';
 import { SessionController, type Scheduler } from './controller.js';
 import { mountLiveView, type LiveViewHandle } from './views/live.js';
+import { createOnAirConfirm, type OnAirConfirm } from './on-air-confirm.js';
 import { mountSetupView, type SetupViewHandle } from './views/setup.js';
 import { mountPresetsView, type PresetsViewHandle } from './views/presets.js';
 import {
@@ -215,6 +216,7 @@ function main(): void {
   // below exist.
   let activeTab: TabName = 'live';
   let onTabActivated: (() => void) | null = null;
+  let reloadLivePresets: (() => void) | null = null;
   const statusTab = shell.tabButtons.diagnostics;
   const statusDot = statusTab.querySelector<HTMLElement>('[data-testid="status-dot"]');
   function setStatusDot(toCheck: number): void {
@@ -224,7 +226,9 @@ function main(): void {
   const tabs = wireTabs(shell, (name) => {
     activeTab = name;
     onTabActivated?.();
-    if (name === 'presets') presetsHandle?.refresh();
+    // `liveHandle` is declared further down; this runs at wiring time too.
+    if (name === 'live') reloadLivePresets?.();
+    else if (name === 'presets') presetsHandle?.refresh();
     else if (name === 'diagnostics') diagnosticsHandle?.refresh();
     // Task 2.18 — re-syncs Setup's reconfigure-relevant fields from the
     // active session every time the operator (re)activates this tab (the
@@ -326,6 +330,8 @@ function main(): void {
   let bus: Bus;
   let controller: SessionController;
   let liveHandle: LiveViewHandle | null = null;
+  reloadLivePresets = (): void => liveHandle?.reloadPresets();
+  let onAirConfirm: OnAirConfirm | null = null;
   let setupHandle: SetupViewHandle | null = null;
   // presetsHandle itself is declared above (in scope for the wireTabs()
   // onActivate callback); boot() only assigns it.
@@ -680,6 +686,10 @@ function main(): void {
     // when there's no override, letting mountLiveView fall back to its own
     // default.
     const bootedClient = client;
+    // T8 part 4: the panel's one live-safety confirm, for THIS boot's tracker.
+    onAirConfirm?.close();
+    const onAir = createOnAirConfirm({ snapshot: () => bootedLiveStatus.snapshot(), host: requireEl('[data-testid="app-shell"]') });
+    onAirConfirm = onAir;
     const liveOpts = {
       ...(overlaySilenceMsOverride !== undefined ? { overlaySilenceMs: overlaySilenceMsOverride } : {}),
       // Captures THIS boot()'s client (the outer `client` binding is
@@ -697,10 +707,11 @@ function main(): void {
       loadPresets: async () => (await storage.loadPresets()).value ?? [],
       startPreset: (preset: Preset): void => startPresetSession(controller, preset),
     };
-    liveHandle = mountLiveView(shell.panes.live, controller, bus, liveOpts);
+    liveHandle = mountLiveView(shell.panes.live, controller, bus, { ...liveOpts, onAir });
 
     setupHandle = mountSetupView(shell.panes.setup, {
       controller,
+      onAir,
       storage,
       onSessionStarted: () => tabs.activate('live'),
       // OVERLAY-2: the canvas size Diagnostics' overlay scan already reads,
@@ -713,6 +724,7 @@ function main(): void {
     });
     presetsHandle = mountPresetsView(shell.panes.presets, {
       controller,
+      onAir,
       storage,
       onLoadPreset: (preset) => {
         setupHandle?.loadPreset(preset);
@@ -745,6 +757,7 @@ function main(): void {
       bridgeSeenAt: () => bridgeLastSeenAt,
       // T8: the dot on the Status tab while Status has something to check.
       onChecksChange: (toCheck) => setStatusDot(toCheck),
+      onAir,
       ...diagnosticsOpts,
     });
 

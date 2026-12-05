@@ -419,7 +419,7 @@ test.describe('dock Live view', () => {
   // a not-armed baseline so this Reset isn't intercepted by the new
   // live-safety confirm; Reset's own confirmation flow is this test's actual
   // subject).
-  test('reset requires confirmation: No leaves value, Yes resets to start', async ({ page }) => {
+  test('Start again off air acts at once (no confirm), back to the start value', async ({ page }) => {
     const mock = await startMockObs();
     mock.setStudioMode(true);
     try {
@@ -432,13 +432,9 @@ test.describe('dock Live view', () => {
       await expect(page.getByTestId('current-value')).toHaveText('2');
 
       await openStartAgain(page);
-      await expect(page.getByTestId('reset-confirm')).toBeVisible();
-      await page.getByTestId('reset-no').click();
-      await expect(page.getByTestId('current-value')).toHaveText('2');
-
-      await openStartAgain(page);
-      await page.getByTestId('reset-yes').click();
+      await expect(page.getByTestId('live-safety-confirm')).toHaveCount(0);
       await expect(page.getByTestId('current-value')).toHaveText('0');
+      await expect(page.getByTestId('action-feedback')).toHaveText('Started again at 0.');
     } finally {
       await mock.close();
     }
@@ -1478,7 +1474,7 @@ test.describe('dock Live view', () => {
 
   // --- Task 3.3 (AC 14): live-safety blocking confirm on Show/Reset/Jump --
 
-  test('Show guard: armed via active:true opens the safety confirm; cancel leaves it hidden; proceed shows it and acknowledges for the rest of the session', async ({
+  test('Show guard: armed via active:true opens the safety confirm; cancel leaves it hidden; proceed shows it; it asks again next time', async ({
     page,
   }) => {
     const mock = await startMockObs({
@@ -1500,9 +1496,9 @@ test.describe('dock Live view', () => {
 
       await showHide.click(); // Show — armed, unacknowledged: must be intercepted
       await expect(confirm).toBeVisible();
-      await expect(confirm).toContainText(
-        'The counter source is live in Program. This change is visible to your audience immediately.',
-      );
+      await expect(page.getByTestId('live-safety-confirm')).toHaveAttribute('data-certain', 'true');
+      await expect(confirm).toContainText('Show the counter on air?');
+      await expect(page.getByTestId('live-safety-text')).toHaveText('Viewers will see 0 appear on screen.');
       await expect(showHide).toHaveText('Show'); // not dispatched yet
 
       await page.getByTestId('safety-cancel').click();
@@ -1515,12 +1511,13 @@ test.describe('dock Live view', () => {
       await expect(confirm).toHaveCount(0);
       await expect(showHide).toHaveText('Hide'); // proceed actually ran the guarded Show
 
-      // Acknowledged for the rest of THIS session: Hide, then Show again —
-      // no confirm this time.
+      // T8 part 4: it asks every time (no "don't ask again this session").
       await showHide.click(); // Hide
       await showHide.click(); // Show
+      await expect(confirm).toBeVisible();
+      await page.keyboard.press('Escape'); // Escape is Cancel
       await expect(confirm).toHaveCount(0);
-      await expect(showHide).toHaveText('Hide');
+      await expect(showHide).toHaveText('Show');
     } finally {
       await mock.close();
     }
@@ -1577,9 +1574,8 @@ test.describe('dock Live view', () => {
     }
   });
 
-  test('Reset guard: the safety confirm comes first, then the existing reset confirm is still required', async ({
-    page,
-  }) => {
+  // T8 part 4: on air, Start again asks first and says what viewers will see.
+  test('Start again on air: asks first, names the change, Cancel keeps the count, Start again resets', async ({ page }) => {
     const mock = await startMockObs({
       inputs: [{ inputName: OVERLAY_INPUT_NAME, inputKind: 'browser_source', inputSettings: { url: OVERLAY_URL } }],
     });
@@ -1590,33 +1586,53 @@ test.describe('dock Live view', () => {
       await page.getByTestId('btn-plus').click();
       await expect(page.getByTestId('current-value')).toHaveText('2');
 
-      const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
+      await expect(page.getByTestId('status-chip')).toHaveText('ON AIR', { timeout: 3000 });
 
-      const safetyConfirm = page.getByTestId('live-safety-confirm');
-      const resetConfirm = page.getByTestId('reset-confirm');
-
+      const confirm = page.getByTestId('live-safety-confirm');
       await openStartAgain(page);
-      await expect(safetyConfirm).toBeVisible();
-      await expect(resetConfirm).toHaveCount(0); // not yet — safety comes first
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText('Start again on air?');
+      await expect(page.getByTestId('live-safety-text')).toHaveText('Viewers will see 2 change to 0.');
+      await expect(page.getByTestId('safety-cancel')).toBeFocused();
+      await page.getByTestId('safety-cancel').click();
+      await expect(confirm).toHaveCount(0);
       await expect(page.getByTestId('current-value')).toHaveText('2');
 
+      await openStartAgain(page);
+      await expect(page.getByTestId('safety-proceed')).toHaveText('Start again');
       await page.getByTestId('safety-proceed').click();
-      await expect(safetyConfirm).toHaveCount(0);
-      await expect(resetConfirm).toBeVisible(); // NOW the ordinary two-step reset confirm
-      await expect(page.getByTestId('current-value')).toHaveText('2'); // still not reset
-
-      await page.getByTestId('reset-no').click();
-      await expect(page.getByTestId('current-value')).toHaveText('2');
-
-      // Acknowledged now — a second Reset this session skips straight to the
-      // reset confirm, no safety confirm in between.
-      await openStartAgain(page);
-      await expect(safetyConfirm).toHaveCount(0);
-      await expect(resetConfirm).toBeVisible();
-      await page.getByTestId('reset-yes').click();
+      await expect(confirm).toHaveCount(0);
       await expect(page.getByTestId('current-value')).toHaveText('0');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test('End count on air: the End sheet says what viewers will see; off air it offers the same two ways out', async ({ page }) => {
+    const mock = await startMockObs({
+      inputs: [{ inputName: OVERLAY_INPUT_NAME, inputKind: 'browser_source', inputSettings: { url: OVERLAY_URL } }],
+    });
+    try {
+      await openDock(page, { port: mock.port, livePollMs: 200 });
+      await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
+      await page.getByTestId('btn-plus').click();
+
+      await page.getByTestId('btn-end').click();
+      await expect(page.getByTestId('end-confirm')).toContainText('End the count?');
+      await expect(page.getByTestId('end-text')).toHaveText('The overlay clears, or keeps 1 showing.');
+      await page.getByTestId('end-cancel').click();
+
+      mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
+      await expect(page.getByTestId('status-chip')).toHaveText('ON AIR', { timeout: 3000 });
+      await page.getByTestId('btn-end').click();
+      await expect(page.getByTestId('end-confirm')).toContainText('End the count on air?');
+      await expect(page.getByTestId('end-text')).toHaveText(
+        'Viewers will see the counter leave the screen, or 1 stay up if you keep it.',
+      );
+      await expect(page.getByTestId('end-keep')).toHaveText('End, keep 1 showing');
+      await page.getByTestId('end-hide').click();
+      await expect(page.getByTestId('live-empty')).toBeVisible();
     } finally {
       await mock.close();
     }
@@ -1647,10 +1663,10 @@ test.describe('dock Live view', () => {
       await expect(confirm).toHaveCount(0);
       await expect(showHide).toHaveText('Hide');
 
-      await openStartAgain(page);
+      await page.getByTestId('btn-plus').click();
+      await openStartAgain(page); // off air: acts at once
       await expect(confirm).toHaveCount(0);
-      await expect(page.getByTestId('reset-confirm')).toBeVisible(); // Reset's OWN confirm still applies
-      await page.getByTestId('reset-no').click();
+      await expect(page.getByTestId('current-value')).toHaveText('0');
 
       await page.getByTestId('btn-jump').click();
       await page.getByTestId('jump-input').fill('5');
@@ -1687,8 +1703,9 @@ test.describe('dock Live view', () => {
       await showHide.click(); // Show — armed via the studio-mode-off branch
 
       await expect(confirm).toBeVisible();
-      await expect(confirm).toContainText(
-        "Studio Mode is off and the counter's live state is unknown. This change may be visible immediately.",
+      await expect(confirm).toHaveAttribute('data-certain', 'false');
+      await expect(page.getByTestId('live-safety-text')).toHaveText(
+        'OBS can’t tell if the overlay is on air (Studio Mode is off). If it is, viewers will see 0 appear on screen.',
       );
       await expect(showHide).toHaveText('Show'); // not dispatched yet
     } finally {
@@ -1769,8 +1786,15 @@ test.describe('dock Live view', () => {
       const confirm = page.getByTestId('live-safety-confirm');
       await expect(confirm).toBeVisible();
 
-      await page.getByTestId('btn-end').click();
-      await page.getByTestId('end-keep').click();
+      // The session ends from outside the panel (as a hotkey or another
+      // window could) while the confirm is still open.
+      await page.evaluate(() =>
+        (window as unknown as { __lc: { controller: { dispatch(c: unknown): void } } }).__lc.controller.dispatch({
+          type: 'endSession',
+          keepOverlay: true,
+          nonce: 'i2-end',
+        }),
+      );
       await expect(page.getByTestId('live-empty')).toBeVisible();
       await expect(confirm).toHaveCount(0); // gone the moment the session ended
 

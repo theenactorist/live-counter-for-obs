@@ -1428,6 +1428,43 @@
       .live-empty button.ctl {
         margin-top: 0;
       }
+      /* T8 part 4: the live-safety confirm's tag. */
+      .sheet-onair-head {
+        display: flex;
+      }
+      .sheet-onair-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: #c7323a;
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+      }
+      .sheet-onair-tag::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #ffffff;
+      }
+      [data-certain='false'] .sheet-onair-tag {
+        background: #d08a1a;
+        color: #1d1e21;
+      }
+      [data-certain='false'] .sheet-onair-tag::before {
+        background: #1d1e21;
+      }
+      .sheet-layer-live {
+        pointer-events: none;
+      }
+      .sheet-layer-live .sheet {
+        pointer-events: auto;
+        box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.55);
+      }
       /* The short dock (board "Live, in a short dock", 300 px tall): the
          number beside its bar, and +1, -1 and Undo in one row. */
       @media (max-height: 420px) {
@@ -1507,6 +1544,30 @@
         .live-big-sub,
         .live-icon {
           display: none;
+        }
+        .sheet-layer-live {
+          justify-content: flex-start;
+        }
+        .sheet-layer-live .sheet {
+          border-radius: 0 0 14px 14px;
+          border-top: 0;
+          border-bottom: 1px solid #3a3b41;
+          padding: 10px 14px 12px;
+          gap: 6px;
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+        }
+        .sheet-layer-live .sheet-onair-head {
+          display: none;
+        }
+        .sheet-layer-live .sheet-title {
+          font-size: 15px;
+        }
+        .sheet-layer-live .sheet-text {
+          font-size: 12px;
+        }
+        .sheet-layer-live button.ctl.sheet-cancel,
+        .sheet-layer-live button.ctl.sheet-go {
+          min-height: 44px;
         }
       }
     </style>
