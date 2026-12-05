@@ -372,19 +372,21 @@
       <section class="step" id="install">
         <p class="step__num">Step 1</p>
         <h2>Paste one line</h2>
+        <p>The install page, <a href="https://live-counter-for-obs.vercel.app">live-counter-for-obs.vercel.app</a>, shows the line for your computer with a Copy button. Or copy it from here.</p>
         <h3>On a Mac</h3>
         <ol class="steps">
           <li>Open <b>Terminal</b>: press <kbd>Cmd</kbd> + <kbd>Space</kbd>, type <code>Terminal</code> and press <kbd>Return</kbd>.</li>
-          <li>Paste this line and press <kbd>Return</kbd>:<br /><code class="cmd">curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.sh | bash</code></li>
+          <li>Paste this line and press <kbd>Return</kbd>:<br /><code class="cmd">curl -fsSL https://live-counter-for-obs.vercel.app/install.sh | bash</code></li>
           <li>Wait for <b>Done. Open OBS.</b> It takes a few seconds.</li>
         </ol>
         <h3>On Windows</h3>
         <ol class="steps">
           <li>Open <b>PowerShell</b>: press the <kbd>Windows</kbd> key, type <code>PowerShell</code> and press <kbd>Enter</kbd>.</li>
-          <li>Paste this line and press <kbd>Enter</kbd>:<br /><code class="cmd">irm https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.ps1 | iex</code></li>
+          <li>Paste this line and press <kbd>Enter</kbd>:<br /><code class="cmd">irm https://live-counter-for-obs.vercel.app/install.ps1 | iex</code></li>
           <li>Wait for <b>Done. Open OBS.</b></li>
         </ol>
         <p>The installer adds the control panel, connects it to OBS, adds the keyboard shortcuts script to every scene collection and sets the suggested keys. If OBS is still open, it asks you to quit OBS first. Before it changes an OBS settings file, it saves a copy next to it. If anything goes wrong part way, it puts everything back and says <b>Nothing was changed</b>.</p>
+        <p>If the install page cannot be reached, use the same installer from the latest GitHub release: <code class="cmd">curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.sh | bash</code> on a Mac, <code class="cmd">irm https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.ps1 | iex</code> on Windows.</p>
       </section>
 
       <section id="double-click">
@@ -504,9 +506,10 @@
         <p><b>Update:</b> quit OBS and run the same line again, or double-click the installer in a newer zip. It updates Live Counter in place and keeps your settings, presets and keys.</p>
         <p><b>Uninstall:</b> quit OBS, then double-click <code>Uninstall Live Counter.command</code> (Mac) or <code>Uninstall Live Counter.bat</code> (Windows), or run:</p>
         <ul class="plain">
-          <li>Mac, in Terminal: <code class="cmd">curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/uninstall.sh | bash</code></li>
-          <li>Windows, in PowerShell: <code class="cmd">irm https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/uninstall.ps1 | iex</code></li>
+          <li>Mac, in Terminal: <code class="cmd">curl -fsSL https://live-counter-for-obs.vercel.app/uninstall.sh | bash</code></li>
+          <li>Windows, in PowerShell: <code class="cmd">irm https://live-counter-for-obs.vercel.app/uninstall.ps1 | iex</code></li>
         </ul>
+        <p>If the install page cannot be reached, put <code>https://github.com/theenactorist/live-counter-for-obs/releases/latest/download</code> in place of the page address in the same line.</p>
         <p>It removes the panel, the script from every scene collection, and the Live Counter files. Your own keys go with the script: if you install again, the suggested keys come back. The WebSocket server stays on, and the <b>Live Counter Overlay</b> source stays in your scenes until you delete it.</p>
       </section>
 

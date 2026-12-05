@@ -23,7 +23,7 @@ One line installs all three. For the same steps with pictures, open `install-gui
 ## Install
 
 1. Open OBS once, so it saves its settings. Then **quit OBS**. The installer changes OBS settings, so OBS must be closed.
-2. Paste one line, as below, and wait for **Done. Open OBS.**
+2. Copy the line for your computer from the install page, https://live-counter-for-obs.vercel.app, or from below. Paste it and wait for **Done. Open OBS.**
 3. Open OBS. The **Live Counter** panel is there and already connected.
 4. Put the scene you want the counter in into **Program**. In the panel, open the **Diagnostics** tab and click **Add overlay to my scene**.
 
@@ -32,7 +32,7 @@ One line installs all three. For the same steps with pictures, open `install-gui
 Open **Terminal** (press Cmd + Space, type Terminal, press Return), paste this line and press Return:
 
 ```
-curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.sh | bash
+curl -fsSL https://live-counter-for-obs.vercel.app/install.sh | bash
 ```
 
 ### On Windows
@@ -40,8 +40,13 @@ curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest
 Open **PowerShell** (press the Windows key, type PowerShell, press Enter), paste this line and press Enter:
 
 ```
-irm https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.ps1 | iex
+irm https://live-counter-for-obs.vercel.app/install.ps1 | iex
 ```
+
+If the install page cannot be reached, use the same installer from the latest GitHub release instead:
+
+- Mac: `curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.sh | bash`
+- Windows: `irm https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/install.ps1 | iex`
 
 The installer is plain text you can read first: `installer/mac/install.sh` and `installer/windows/install.ps1` in this folder.
 
@@ -124,14 +129,19 @@ Quit OBS, then run the line for your computer, or double-click `Uninstall Live C
 On a Mac, in Terminal:
 
 ```
-curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/uninstall.sh | bash
+curl -fsSL https://live-counter-for-obs.vercel.app/uninstall.sh | bash
 ```
 
 On Windows, in PowerShell:
 
 ```
-irm https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/uninstall.ps1 | iex
+irm https://live-counter-for-obs.vercel.app/uninstall.ps1 | iex
 ```
+
+If the install page cannot be reached, use the uninstaller from the latest GitHub release instead:
+
+- Mac: `curl -fsSL https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/uninstall.sh | bash`
+- Windows: `irm https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/uninstall.ps1 | iex`
 
 It removes the panel, the hotkey script from every scene collection, and the Live Counter files. It saves copies of the OBS files first, like the installer. Your own keys go with the script: if you install again, the suggested keys come back. The WebSocket server stays on; turn it off in **Tools → WebSocket Server Settings** if nothing else uses it. The **Live Counter Overlay** source stays in your scenes until you delete it.
 
