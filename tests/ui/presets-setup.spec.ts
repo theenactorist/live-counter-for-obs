@@ -13,6 +13,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCK_URL = pathToFileURL(path.resolve(__dirname, '../../dist/dock.html')).href;
 const OVERLAY_URL = pathToFileURL(path.resolve(__dirname, '../../dist/overlay.html')).href;
 
+/** '#ff00ff' as getComputedStyle writes it: 'rgb(255, 0, 255)'. */
+function hexToRgb(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
 /** Test-side "second client" on the mock obs-websocket server — mirrors overlay.spec.ts's own connectTestBus, driving the REAL overlay page directly over the real transport for the preview-parity test below. */
 async function connectTestBus(port: number): Promise<{ bus: Bus; close: () => void }> {
   const client = new ObsWsClient({ url: `ws://127.0.0.1:${port}`, eventSubscriptions: 0 });
@@ -2130,6 +2136,20 @@ test.describe('dock Setup + Presets views', () => {
             heartbeat: 1,
           });
           await expect(overlayPage.getByTestId('overlay-number')).toHaveText('5');
+          // T6 (T5 Q11): the number already read 5 for the previous layout,
+          // so the line above can pass before the overlay has drawn THIS
+          // state. Under heavy machine load the styles below were then read
+          // from the previous frame. Wait for this pass's number size and
+          // colour and this layout's label first.
+          const overlayNumber = overlayPage.getByTestId('overlay-number');
+          await expect(overlayNumber).toHaveCSS('font-size', `${commonStyle.numberSizePx}px`);
+          await expect(overlayNumber).toHaveCSS('color', hexToRgb(commonStyle.numberColor));
+          const drawnLabel = labelIds(layout);
+          if (drawnLabel === null) {
+            await expect(overlayPage.getByTestId('overlay-text-before')).toHaveText('');
+          } else {
+            await expect(overlayPage.getByTestId(drawnLabel.overlay)).toContainText('Score');
+          }
 
           // Drive Setup's preview to the SAME inputs, via the real form.
           await page.getByTestId(`setup-layout-${layout}`).click();
