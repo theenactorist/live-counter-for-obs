@@ -2,17 +2,21 @@
   "name": "live-counter-for-obs",
   "private": true,
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "vite --mode dock",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "build": "vite build --mode dock && vite build --mode overlay && vite build --mode setup && node scripts/copy-font-licenses.mjs && node scripts/copy-static.mjs",
+    "build": "vite build --mode dock && vite build --mode overlay && vite build --mode setup && node scripts/copy-font-licenses.mjs && node scripts/copy-static.mjs && node scripts/build-site.mjs",
+    "build:site": "node scripts/build-site.mjs",
+    "serve:site": "node scripts/serve-site.mjs",
     "package": "node scripts/package-release.mjs",
+    "release:preview": "npm run build && node scripts/release-preview/run.mjs",
+    "release:assets": "npm run package && node scripts/release-preview/run.mjs",
     "pretest:ui": "npm run build",
     "test:ui": "playwright test",
     "shots:guide": "playwright test -c scripts/guide-shots/playwright.config.ts",
@@ -27,9 +31,9 @@
     "@types/ws": "^8.18.1",
     "fast-check": "^3.23.2",
     "typescript": "~5.6",
-    "vite": "^5.4.21",
-    "vite-plugin-singlefile": "^2.3.3",
-    "vitest": "^2.1.9",
+    "vite": "^7.3.7",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.0.5",
     "ws": "^8.21.1"
   }
 }

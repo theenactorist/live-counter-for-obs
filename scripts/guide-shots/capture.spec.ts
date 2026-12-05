@@ -7,21 +7,34 @@
 import { test } from '@playwright/test';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import { startMockObs } from '../../tests/helpers/mock-obsws.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
 const OUT = path.join(ROOT, 'docs/install-guide/img');
-const DOCK = pathToFileURL(path.join(ROOT, 'dist/dock.html')).href;
-const OVERLAY = pathToFileURL(path.join(ROOT, 'dist/overlay.html')).href;
-const SETUP = pathToFileURL(path.join(ROOT, 'dist/setup.html')).href;
+// T5: the pages show their own file addresses (setup.html, Diagnostics), so
+// they load from a copy in a neutral folder, never this checkout: no user
+// name or home folder in any picture. /Users/Shared on a Mac, as the pictures
+// show a Mac; the system temp folder elsewhere.
+const NEUTRAL = process.platform === 'darwin'
+  ? '/Users/Shared/live-counter-for-obs'
+  : path.join(os.tmpdir(), 'live-counter-for-obs');
+const DOCK = pathToFileURL(path.join(NEUTRAL, 'dock.html')).href;
+const OVERLAY = pathToFileURL(path.join(NEUTRAL, 'overlay.html')).href;
+const SETUP = pathToFileURL(path.join(NEUTRAL, 'setup.html')).href;
 
 const DOCK_VIEWPORT = { width: 420, height: 840 };
 const CANVAS = { width: 1920, height: 1080 };
 
 test('capture guide screenshots', async ({ browser }) => {
   mkdirSync(OUT, { recursive: true });
+  rmSync(NEUTRAL, { recursive: true, force: true });
+  mkdirSync(NEUTRAL, { recursive: true });
+  for (const f of ['dock.html', 'overlay.html', 'setup.html', 'counter-hotkeys.lua']) {
+    cpSync(path.join(ROOT, 'dist', f), path.join(NEUTRAL, f));
+  }
 
   // setup.html in an ordinary browser window.
   const setupCtx = await browser.newContext({ viewport: { width: 900, height: 760 }, deviceScaleFactor: 2, colorScheme: 'dark' });
@@ -31,7 +44,7 @@ test('capture guide screenshots', async ({ browser }) => {
   await setupPage.screenshot({ path: path.join(OUT, 'plugin-setup-page.png'), fullPage: true });
   await setupCtx.close();
 
-  const mock = await startMockObs({ programScene: 'Sunday Service', scenes: ['Sunday Service'] });
+  const mock = await startMockObs({ programScene: 'Main', scenes: ['Main'] });
   try {
     const dockCtx = await browser.newContext({ viewport: DOCK_VIEWPORT, deviceScaleFactor: 2, colorScheme: 'dark' });
     const dock = await dockCtx.newPage();
@@ -111,5 +124,6 @@ test('capture guide screenshots', async ({ browser }) => {
     await overlayCtx.close();
   } finally {
     await mock.close();
+    rmSync(NEUTRAL, { recursive: true, force: true });
   }
 });

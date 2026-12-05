@@ -31,6 +31,7 @@ import { VERSION } from '../shared/version.js';
 // indirecting through this module's settings-paste-only usage of them.
 import { CLIPBOARD_BLOCKED_TEXT, pasteIntoField } from './clipboard-keys.js';
 import { el, button, parsePort, DEFAULT_WS_PORT } from './views/dom.js';
+import { connectionSourceLine } from './installer-config.js';
 
 export interface DiagnosticsViewHandle {
   destroy(): void;
@@ -99,12 +100,12 @@ const PROBE_KEY = 'lc.diag-probe.v1';
 const LOG_TAIL = 100;
 
 const WS_CONNECTED_TEXT = 'Connected to OBS';
-const WS_UNREACHABLE_TEXT = 'OBS WebSocket unreachable — Tools → WebSocket Server Settings → Enable, check the port';
+const WS_UNREACHABLE_TEXT = 'OBS WebSocket unreachable. Tools → WebSocket Server Settings → Enable, then check the port.';
 const WS_WRONG_PASSWORD_TEXT =
-  'Wrong password — Tools → WebSocket Server Settings → Show Connect Info, update it in Settings below';
+  'Wrong password. Tools → WebSocket Server Settings → Show Connect Info, then update it in Settings below.';
 const OVERLAY_SEEN_TEXT = 'Overlay connected';
 const OVERLAY_NOT_SEEN_TEXT =
-  'Overlay not seen — add the overlay Browser Source (copy its URL below) or check that its scene is loaded';
+  'Overlay not seen. Add the overlay Browser Source (copy its URL below) or check that its scene is loaded.';
 // Task 2.13 — the direct panel<->overlay transport's own row. Always
 // suffixed with the SAME help text (item 5 of the brief: "document that in
 // the row's help text") regardless of which transports are currently up,
@@ -121,16 +122,16 @@ const TRANSPORT_HELP_TEXT =
 // -> ok; seen once but gone quiet -> warn (the script may have been removed,
 // or OBS's Scripts list reloaded without it).
 const HOTKEYS_NEVER_SEEN_TEXT =
-  'Hotkey bridge — add counter-hotkeys.lua in OBS Tools → Scripts, then assign keys in Settings → Hotkeys';
+  'Hotkey bridge not seen yet. If the script is missing, add counter-hotkeys.lua in Tools → Scripts. The keys come pre-set; change them in Settings → Hotkeys.';
 // Hotkey presses reach the dock only as obs-websocket events (Lua script ->
 // the channel input's settings -> InputSettingsChanged), so with no
 // connection the install hint above would point at the wrong fix.
 const HOTKEYS_NEEDS_WS_TEXT = 'Keyboard shortcuts need the OBS connection above';
 const HOTKEYS_OK_TEXT = 'Hotkey bridge connected';
-const HOTKEYS_WARN_TEXT = 'Hotkey bridge silent — was the script removed or OBS Scripts reloaded?';
+const HOTKEYS_WARN_TEXT = 'Hotkey bridge silent. Was the script removed, or were OBS Scripts reloaded?';
 const STORAGE_OK_TEXT = 'Local storage is writable';
 const STORAGE_FAIL_TEXT =
-  'Local storage write failed — settings and session may not be saved. Check browser storage permissions/quota.';
+  'Local storage write failed. Settings and session may not be saved. Check browser storage permissions/quota.';
 // --- Task 2.14: Reset everything (PRD §9, AC 26) --------------------------
 // Operator feedback drove the Setup redesign this task otherwise belongs to,
 // but the guarded reset lives here (Diagnostics already owns "connection
@@ -145,17 +146,17 @@ const STORAGE_FAIL_TEXT =
 // enumerates keys rather than listing them, so a new key like
 // `lc.presentation.v1` is covered the day it lands.
 export const RESET_ALL_WARNING_TEXT =
-  'This permanently deletes every setting, preset, session, snapshot, and log entry stored on this device — plus the mirrored backup on OBS if connected. This cannot be undone.';
+  'This permanently deletes every setting, preset, session, snapshot, and log entry stored on this device, plus the mirrored backup on OBS if connected. This cannot be undone.';
 // Brief's exact confirm text, shown once the reboot (through main.ts's
 // existing boot() path, never location.reload()) has landed back on
 // first-run state.
-export const RESET_ALL_DONE_TEXT = 'Everything cleared — the dock is back to first-run.';
+export const RESET_ALL_DONE_TEXT = 'Everything cleared. The dock is back to first-run.';
 // Review fold-in (L4 / AC 23, "a clipboard denial surfaces the select-to-copy
 // fallback rather than a false success") — the WRITE-side counterpart of
 // CLIPBOARD_BLOCKED_TEXT above. Shown next to whichever Copy button was
 // denied, with that button's source text selected so the operator's own
 // Cmd/Ctrl+C still works.
-export const COPY_BLOCKED_TEXT = 'Copy blocked — select the highlighted text and copy it manually';
+export const COPY_BLOCKED_TEXT = 'Copy blocked. Select the highlighted text and copy it manually.';
 
 // --- Task 2.12: one-card connect + add-overlay-to-scene -------------------
 // Driver: operator feedback after testing in real OBS — 6 manual steps
@@ -193,14 +194,14 @@ export const ADD_OVERLAY_ATTACH_LABEL = 'Add overlay to this scene';
 // before the scan has actually established that nothing is there.
 export const ADD_OVERLAY_CHECKING_LABEL = 'Checking your scene…';
 export const ADD_OVERLAY_SCAN_FAILED_TEXT =
-  "Couldn't check your scene for an existing overlay — nothing was changed. Retry, or check the OBS connection.";
+  "Couldn't check your scene for an existing overlay, so nothing was changed. Retry, or check the OBS connection.";
 export const ADD_OVERLAY_STALE_TEXT =
-  'Your OBS scenes changed while this was open — nothing was changed. The button now shows what to do next.';
+  'Your OBS scenes changed while this was open, so nothing was changed. The button now shows what to do next.';
 // Ruling B: what the button writes into the scene collection carries NO
 // credentials, so the operator's websocket password never lands in
 // (or gets shared with) a scene-collection JSON.
 export const ADD_OVERLAY_URL_NOTE =
-  'Writes a password-free overlay URL — your websocket password is never saved into the scene collection.';
+  'Writes a password-free overlay URL. Your WebSocket password is never saved into the scene collection.';
 
 export type AddOverlayResult =
   | { ok: true; action: 'created' | 'updated' | 'attached'; sceneName: string; inputName: string }
@@ -239,6 +240,8 @@ export type OverlayScan =
       eyeEnabled: boolean | null;
       /** Task 3.4 — the source's CURRENT settings URL (before any Fix), so the Fix confirmation can tell whether it carries the websocket password. */
       currentUrl: string;
+      /** T2: true when `currentUrl` is in a different folder from this dock (an old copy, for example the manual install's folder after the installer moved Live Counter). */
+      pointsElsewhere: boolean;
     }
   | {
       status: 'other-scene';
@@ -270,14 +273,14 @@ const MIN_RECOMMENDED_FPS = 30;
 function computeSettingsIssues(settings: Record<string, unknown>, baseWidth: number, baseHeight: number): string[] {
   const issues: string[] = [];
   const width = Number(settings.width);
-  if (width !== baseWidth) issues.push(`width ${width} — expected ${baseWidth}`);
+  if (width !== baseWidth) issues.push(`width ${width}, expected ${baseWidth}`);
   const height = Number(settings.height);
-  if (height !== baseHeight) issues.push(`height ${height} — expected ${baseHeight}`);
-  if (settings.shutdown === true) issues.push(`"${SHUTDOWN_LABEL}" is on — expected off`);
-  if (settings.restart_when_active === true) issues.push(`"${RESTART_LABEL}" is on — expected off`);
+  if (height !== baseHeight) issues.push(`height ${height}, expected ${baseHeight}`);
+  if (settings.shutdown === true) issues.push(`"${SHUTDOWN_LABEL}" is on, expected off`);
+  if (settings.restart_when_active === true) issues.push(`"${RESTART_LABEL}" is on, expected off`);
   if (settings.fps_custom === true) {
     const fps = Number(settings.fps);
-    if (fps < MIN_RECOMMENDED_FPS) issues.push(`fps ${fps} — expected ${MIN_RECOMMENDED_FPS} or higher`);
+    if (fps < MIN_RECOMMENDED_FPS) issues.push(`fps ${fps}, expected ${MIN_RECOMMENDED_FPS} or higher`);
   }
   return issues;
 }
@@ -287,11 +290,48 @@ function computeSettingsIssues(settings: Record<string, unknown>, baseWidth: num
 // overlaySourceNames) assumes exactly one, so a second copy makes that
 // tracking ambiguous even though add-overlay itself only ever touches the
 // program scene's own match.
-const MULTI_SOURCE_TAIL = 'LIVE detection assumes one; remove duplicates.';
-
+// T4a V1: plain words; "ones" once there are three or more copies.
 function multiSourceWarningFor(matches: string[]): string | null {
   if (matches.length <= 1) return null;
-  return `Overlay URL found in ${matches.length} sources: ${matches.join(', ')} — ${MULTI_SOURCE_TAIL}`;
+  const extra = matches.length === 2 ? 'Delete the extra one' : 'Delete the extra ones';
+  return `The overlay is in ${matches.length} sources: ${matches.join(', ')}. ${extra} so LIVE shows correctly.`;
+}
+
+// T2 (improvement review INSTALL-5, T1 Q4): shown when the in-scene overlay
+// source's URL is in a different folder from this dock. The installer moves
+// Live Counter into obs-studio/live-counter/ but leaves Browser Sources alone
+// (the scene stays the operator's choice), so an existing overlay keeps
+// pointing at the old copy until the operator clicks Fix overlay settings.
+export const OVERLAY_OLD_COPY_TEXT = 'The overlay points at an old copy of Live Counter.';
+
+/**
+ * T2: whether an overlay source URL lives in a different folder from the
+ * dock at `dockUrl`. Compares the folder only (file name, query and hash
+ * ignored), percent-decoded and case-insensitive, because both macOS and
+ * Windows treat paths that differ only in case as the same folder, and OBS
+ * keeps whatever spelling was pasted. A URL that cannot be parsed is never
+ * flagged: the note must not appear on a guess.
+ */
+export function overlayPointsElsewhere(sourceUrl: string, dockUrl: string): boolean {
+  let source: URL;
+  let dock: URL;
+  try {
+    source = new URL(sourceUrl);
+    dock = new URL(dockUrl);
+  } catch {
+    return false;
+  }
+  const folder = (u: URL): string => {
+    const dir = new URL('.', u);
+    let pathname = dir.pathname;
+    try {
+      pathname = decodeURIComponent(pathname);
+    } catch {
+      // A stray % in a hand-typed URL: compare it as written.
+    }
+    return `${dir.protocol}//${dir.host}${pathname}`.toLowerCase();
+  };
+  return folder(source) !== folder(dock);
 }
 
 // Task 3.4 — exact copy for the in-scene source's eye toggle being off
@@ -583,6 +623,7 @@ async function performOverlayScan(client: ObsWsClient): Promise<OverlayScan> {
     const inProgramMatch = matches.find((m) => programItems.some((item) => item.sourceName === m.inputName));
     if (inProgramMatch !== undefined) {
       const sceneItem = programItems.find((item) => item.sourceName === inProgramMatch.inputName);
+      const currentUrl = String(inProgramMatch.settings.url ?? '');
       return {
         status: 'in-scene',
         sceneName,
@@ -592,7 +633,8 @@ async function performOverlayScan(client: ObsWsClient): Promise<OverlayScan> {
         allMatches,
         settingsIssues: computeSettingsIssues(inProgramMatch.settings, baseWidth, baseHeight),
         eyeEnabled: sceneItem ? sceneItem.sceneItemEnabled : null,
-        currentUrl: String(inProgramMatch.settings.url ?? ''),
+        currentUrl,
+        pointsElsewhere: overlayPointsElsewhere(currentUrl, location.href),
       };
     }
 
@@ -622,6 +664,8 @@ export interface AddOverlayButtonState {
   eyeOff: boolean;
   /** Task 3.4 (AC 30) — set whenever more than one overlay-matching browser_source exists anywhere in the collection, naming every one. */
   multiSourceWarning: string | null;
+  /** T2: true only when there IS an in-scene source and its URL is in another folder (`OVERLAY_OLD_COPY_TEXT`); Fix repoints it. */
+  oldCopy: boolean;
 }
 
 /**
@@ -645,6 +689,7 @@ export function addOverlayButtonState(client: ObsWsClient): AddOverlayButtonStat
     settingsIssues: [],
     eyeOff: false,
     multiSourceWarning: null,
+    oldCopy: false,
   };
   if (client.state !== 'identified') {
     // Nothing can be scanned, and nothing can be clicked either — the label
@@ -672,6 +717,7 @@ export function addOverlayButtonState(client: ObsWsClient): AddOverlayButtonStat
         settingsIssues: [],
         eyeOff: false,
         multiSourceWarning,
+        oldCopy: false,
       };
     case 'in-scene':
       return {
@@ -684,6 +730,7 @@ export function addOverlayButtonState(client: ObsWsClient): AddOverlayButtonStat
         settingsIssues: scan.settingsIssues,
         eyeOff: scan.eyeEnabled === false,
         multiSourceWarning,
+        oldCopy: scan.pointsElsewhere,
       };
     case 'other-scene':
     default:
@@ -693,13 +740,14 @@ export function addOverlayButtonState(client: ObsWsClient): AddOverlayButtonStat
         intent: 'attach',
         note:
           scan.otherSceneName !== null
-            ? `An overlay already exists in '${scan.otherSceneName}' — this adds that same source to '${scan.sceneName}'.`
-            : `An overlay already exists in another scene — this adds that same source to '${scan.sceneName}'.`,
+            ? `An overlay already exists in '${scan.otherSceneName}'. This adds that same source to '${scan.sceneName}'.`
+            : `An overlay already exists in another scene. This adds that same source to '${scan.sceneName}'.`,
         retry: false,
         retryMessage: null,
         settingsIssues: [],
         eyeOff: false,
         multiSourceWarning,
+        oldCopy: false,
       };
   }
 }
@@ -715,12 +763,17 @@ export function addOverlayButtonState(client: ObsWsClient): AddOverlayButtonStat
 // imports it directly) — kept as the module-private constant it always
 // should have been, rather than a public export with no external reader.
 const FIX_CONFIRM_PASSWORD_SENTENCE =
-  'This replaces the existing URL, which contained the websocket password — the saved one is password-free.';
+  'This replaces the existing URL, which contained the WebSocket password. The saved one is password-free.';
 
-/** Names EXACTLY what the Fix action will change, shown BEFORE any request goes out (Ruling A item 3). */
-export function fixOverlayConfirmText(scan: OverlayScan): string {
+/**
+ * Names EXACTLY what the Fix action will change, shown BEFORE any request goes
+ * out (Ruling A item 3). T2: including the address Fix writes, built from the
+ * same `overlaySourceUrlFor(port)` the write uses, so an operator fixing an
+ * old copy sees where the overlay will point from now on.
+ */
+export function fixOverlayConfirmText(scan: OverlayScan, port: number): string {
   if (scan.status !== 'in-scene') return '';
-  const base = `This will set '${scan.inputName}' to ${scan.baseWidth}×${scan.baseHeight} and reload it on air.`;
+  const base = `This will set '${scan.inputName}' to ${scan.baseWidth}×${scan.baseHeight}, point it at ${overlaySourceUrlFor(port)} and reload it on air.`;
   return scan.currentUrl.includes('pw=') ? `${base} ${FIX_CONFIRM_PASSWORD_SENTENCE}` : base;
 }
 
@@ -1113,6 +1166,12 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   const addOverlayNote = el('div', { 'data-testid': 'add-overlay-note', class: 'diag-note' });
   addOverlayNote.hidden = true;
   root.appendChild(addOverlayNote);
+  // T2: its own slot, like the three below, because it can be true with
+  // any of them, and it must never be folded into the "Overlay not rendering"
+  // banner or the scan-failed error, which mean different things.
+  const addOverlayOldCopy = el('div', { 'data-testid': 'add-overlay-old-copy', class: 'diag-note diag-note-warn' }, OVERLAY_OLD_COPY_TEXT);
+  addOverlayOldCopy.hidden = true;
+  root.appendChild(addOverlayOldCopy);
   // Task 3.4 (AC 29/30) — three more note slots, each with its own stable
   // testid, alongside the existing single-string `add-overlay-note` above
   // (which stays reserved for the `attach` case's "already exists in X"
@@ -1120,13 +1179,13 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   // warning can all be true AT THE SAME TIME as each other (and independently
   // of `note`), so folding them into one string would either lose one or
   // force fragile substring assertions in tests.
-  const addOverlaySettingsIssues = el('div', { 'data-testid': 'add-overlay-settings-issues', class: 'diag-note' });
+  const addOverlaySettingsIssues = el('div', { 'data-testid': 'add-overlay-settings-issues', class: 'diag-note diag-note-warn' });
   addOverlaySettingsIssues.hidden = true;
   root.appendChild(addOverlaySettingsIssues);
-  const addOverlayEyeOff = el('div', { 'data-testid': 'add-overlay-eye-off', class: 'diag-note' }, OVERLAY_EYE_OFF_TEXT);
+  const addOverlayEyeOff = el('div', { 'data-testid': 'add-overlay-eye-off', class: 'diag-note diag-note-warn' }, OVERLAY_EYE_OFF_TEXT);
   addOverlayEyeOff.hidden = true;
   root.appendChild(addOverlayEyeOff);
-  const addOverlayMultiSource = el('div', { 'data-testid': 'add-overlay-multi-source', class: 'diag-note' });
+  const addOverlayMultiSource = el('div', { 'data-testid': 'add-overlay-multi-source', class: 'diag-note diag-note-warn' });
   addOverlayMultiSource.hidden = true;
   root.appendChild(addOverlayMultiSource);
   root.appendChild(el('div', { 'data-testid': 'add-overlay-url-note', class: 'diag-note' }, ADD_OVERLAY_URL_NOTE));
@@ -1166,11 +1225,12 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     addOverlayBtn.disabled = state.disabled;
     addOverlayNote.hidden = state.note === null;
     addOverlayNote.textContent = state.note ?? '';
+    addOverlayOldCopy.hidden = !state.oldCopy;
     // Task 3.4 (AC 29/30) — same shared-state derivation the button label
     // itself comes from, so this note can never disagree with what the
     // button is about to do.
     addOverlaySettingsIssues.hidden = state.settingsIssues.length === 0;
-    addOverlaySettingsIssues.textContent = state.settingsIssues.join(' · ');
+    addOverlaySettingsIssues.textContent = state.settingsIssues.join('; ');
     addOverlayEyeOff.hidden = !state.eyeOff;
     addOverlayMultiSource.hidden = state.multiSourceWarning === null;
     addOverlayMultiSource.textContent = state.multiSourceWarning ?? '';
@@ -1233,7 +1293,7 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       const scan = getOverlayScan(opts.client);
       addOverlayConfirm.hidden = true;
       addOverlayError.hidden = true;
-      fixConfirmText.textContent = scan ? fixOverlayConfirmText(scan) : '';
+      fixConfirmText.textContent = scan ? fixOverlayConfirmText(scan, currentPort()) : '';
       fixConfirmBox.hidden = false;
       return;
     }
@@ -1364,23 +1424,27 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       // every other line instead of a fixed "not built yet" placeholder.
       ['Hotkeys', rowHotkeys],
     ];
-    const checklistText = rows.map(([label, r]) => `${label}: ${r.row.dataset.state} — ${r.textEl.textContent}`).join('\n');
+    const checklistText = rows.map(([label, r]) => `${label}: ${r.row.dataset.state}. ${r.textEl.textContent}`).join('\n');
     // Task 3.4 (AC 29/30) — the same shared add-overlay state the visible
     // notes above render from, folded into the copyable dump so a remote
     // helper reading a pasted report sees the exact same mismatches/warnings
     // the operator sees on screen.
     const addOverlayState = addOverlayButtonState(opts.client);
     const overlayDiagLines: string[] = [];
+    if (addOverlayState.oldCopy) overlayDiagLines.push(OVERLAY_OLD_COPY_TEXT);
     if (addOverlayState.settingsIssues.length > 0) {
-      overlayDiagLines.push(`Overlay settings issues: ${addOverlayState.settingsIssues.join(' · ')}`);
+      overlayDiagLines.push(`Overlay settings issues: ${addOverlayState.settingsIssues.join('; ')}`);
     }
     if (addOverlayState.eyeOff) overlayDiagLines.push(OVERLAY_EYE_OFF_TEXT);
     if (addOverlayState.multiSourceWarning !== null) overlayDiagLines.push(addOverlayState.multiSourceWarning);
     const lines = opts.storage.readLog().slice(-LOG_TAIL).reverse();
     return [
-      `Live Counter diagnostics — v${VERSION}`,
+      `Live Counter diagnostics, v${VERSION}`,
       '',
       checklistText,
+      // T2: whether the port and password came from the installer's
+      // connection file or were typed here. Never the password itself.
+      connectionSourceLine(opts.storage.loadSettings()),
       ...(overlayDiagLines.length > 0 ? ['', ...overlayDiagLines] : []),
       '',
       '--- Event log (most recent first, up to 100 lines) ---',
