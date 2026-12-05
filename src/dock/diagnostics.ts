@@ -285,16 +285,30 @@ const SHUTDOWN_LABEL = 'Shutdown source when not visible';
 const RESTART_LABEL = 'Refresh browser when scene becomes active';
 const MIN_RECOMMENDED_FPS = 30;
 
-function computeSettingsIssues(settings: Record<string, unknown>, baseWidth: number, baseHeight: number): string[] {
+// T8 part 10: obs-websocket's GetInputSettings leaves out every setting
+// still at its default, so a Browser Source left at OBS's own size has no
+// width or height at all. Read those as the browser source's defaults
+// (800 x 600, 30 fps), never as "width NaN".
+const BROWSER_SOURCE_DEFAULT_WIDTH = 800;
+const BROWSER_SOURCE_DEFAULT_HEIGHT = 600;
+const BROWSER_SOURCE_DEFAULT_FPS = 30;
+
+function settingNumber(value: unknown, fallback: number): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function computeSettingsIssues(settings: Record<string, unknown>, baseWidth: number, baseHeight: number): string[] {
   const issues: string[] = [];
-  const width = Number(settings.width);
+  const width = settingNumber(settings.width, BROWSER_SOURCE_DEFAULT_WIDTH);
   if (width !== baseWidth) issues.push(`width ${width}, expected ${baseWidth}`);
-  const height = Number(settings.height);
+  const height = settingNumber(settings.height, BROWSER_SOURCE_DEFAULT_HEIGHT);
   if (height !== baseHeight) issues.push(`height ${height}, expected ${baseHeight}`);
   if (settings.shutdown === true) issues.push(`"${SHUTDOWN_LABEL}" is on, expected off`);
   if (settings.restart_when_active === true) issues.push(`"${RESTART_LABEL}" is on, expected off`);
   if (settings.fps_custom === true) {
-    const fps = Number(settings.fps);
+    const fps = settingNumber(settings.fps, BROWSER_SOURCE_DEFAULT_FPS);
     if (fps < MIN_RECOMMENDED_FPS) issues.push(`fps ${fps}, expected ${MIN_RECOMMENDED_FPS} or higher`);
   }
   return issues;
