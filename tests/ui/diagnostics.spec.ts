@@ -372,27 +372,32 @@ test.describe('Diagnostics view', () => {
       });
 
       await page.getByTestId('tab-diagnostics').click();
-      const firstLine = page.getByTestId('diag-log').locator('.diag-log-line').first();
-      await expect(firstLine).toBeVisible();
-      const lineHandle = await firstLine.elementHandle();
-      expect(lineHandle).not.toBeNull();
+      await expect(page.getByTestId('diag-log').locator('.diag-log-line').first()).toBeVisible();
 
-      await page.evaluate((el) => {
+      // T8 (R1 Q1): find the line and select it inside ONE evaluate, and tag
+      // the exact node selected. Under full-suite load a poll tick could land
+      // between a separate elementHandle() lookup and the select step, so the
+      // handle pointed at a line the rebuild had already replaced and the test
+      // failed for a reason that was not the bug it guards against.
+      const selected = await page.evaluate(() => {
+        const line = document.querySelector('[data-testid="diag-log"] .diag-log-line');
+        if (!line) return false;
+        line.setAttribute('data-t8-selected', '1');
         const range = document.createRange();
-        range.selectNodeContents(el as Node);
+        range.selectNodeContents(line);
         const sel = window.getSelection();
         sel?.removeAllRanges();
         sel?.addRange(range);
-      }, lineHandle);
+        return document.contains(line) && sel !== null && sel.rangeCount === 1;
+      });
+      expect(selected).toBe(true);
 
-      // Several 100ms poll ticks pass — without the selection guard, a
-      // `textContent = ''` rebuild would have detached this exact DOM node
-      // (and destroyed the selection) many times over by now. Generous
-      // margin over the 100ms tick to stay robust under CPU contention from
-      // parallel Playwright workers.
+      // Several 100ms poll ticks pass. Without the selection guard, a
+      // `textContent = ''` rebuild would have detached the selected node (and
+      // destroyed the selection) many times over by now.
       await page.waitForTimeout(900);
 
-      const stillAttached = await lineHandle!.evaluate((el) => document.contains(el));
+      const stillAttached = await page.evaluate(() => document.querySelector('[data-t8-selected="1"]') !== null);
       expect(stillAttached).toBe(true);
     } finally {
       await mock.close();

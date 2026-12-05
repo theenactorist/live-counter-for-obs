@@ -98,4 +98,47 @@ describe('counter-hotkeys.lua', () => {
       expect(header).toContain('The five keys come pre-set');
     });
   });
+  // T8 (R1 Q3): at startup the script loads before the collection's saved
+  // sources, so creating the channel in script_load made OBS rename the saved
+  // one to "LiveCounterCommandChannel 2". The lookup now waits for the
+  // collection. The channel stays a public source: obs-websocket never
+  // reports private sources, so the dock would stop hearing the keys.
+  describe('command channel waits for the scene collection (T8)', () => {
+    const fn = (name: string): string => {
+      const start = code.indexOf(`local function ${name}(`);
+      expect(start).toBeGreaterThan(-1);
+      const end = code.indexOf('\nend\n', start);
+      return code.slice(start, end);
+    };
+
+    it('ensure_channel does nothing until the collection is ready', () => {
+      const body = fn('ensure_channel');
+      const guard = body.indexOf('if not collection_ready then return end');
+      expect(guard).toBeGreaterThan(-1);
+      expect(guard).toBeLessThan(body.indexOf('obs_get_source_by_name'));
+      expect(code).toContain('local collection_ready = false');
+    });
+
+    it('script_load no longer creates the channel itself; it listens for the frontend events', () => {
+      const load = code.slice(code.indexOf('function script_load('), code.indexOf('function script_save('));
+      expect(load).not.toMatch(/\bensure_channel\(\)/);
+      expect(load).toContain('obs.obs_frontend_add_event_callback(on_frontend_event)');
+      expect(load).toContain('if obs_has_current_scene() then');
+      const events = fn('on_frontend_event');
+      expect(events).toContain('OBS_FRONTEND_EVENT_FINISHED_LOADING');
+      expect(events).toContain('OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED');
+      expect(events).toContain('OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING');
+    });
+
+    it('never makes the channel private (obs-websocket would not see it)', () => {
+      expect(code).not.toContain('obs_source_create_private');
+    });
+
+    it('removes only its own numbered leftovers', () => {
+      const body = fn('remove_numbered_copies');
+      expect(body).toContain('obs.obs_get_source_by_name(CHANNEL_NAME .. " " .. n)');
+      expect(body).toContain('obs.obs_source_remove(copy)');
+      expect(body).toContain('obs.obs_source_release(copy)');
+    });
+  });
 });

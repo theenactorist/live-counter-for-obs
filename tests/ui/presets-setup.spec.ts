@@ -2046,6 +2046,9 @@ test.describe('dock Setup + Presets views', () => {
     page,
     context,
   }) => {
+    // T8 (R1 Q2): six layouts, each rendered in two pages and compared; under
+    // full-suite load the default 30 s budget ran out before the last layout.
+    test.setTimeout(120_000);
     const mock = await startMockObs();
     try {
       const overlayPage = await context.newPage();
@@ -2123,6 +2126,12 @@ test.describe('dock Setup + Presets views', () => {
         await pass.drive();
 
         for (const layout of layouts) {
+          // T8 (R1 Q2): the dock's own 2 s heartbeat re-sends ITS state (no
+          // session) to this overlay. Under full-suite load one could land
+          // between the send below and the reads, clear the overlay, and fail
+          // the check for a reason that has nothing to do with parity. So each
+          // layout's send-and-check retries as one unit.
+          await expect(async () => {
           const template = layout === 'numberOnly' ? null : 'Score';
 
           // Drive the REAL overlay directly, over the wire — exactly like
@@ -2195,7 +2204,7 @@ test.describe('dock Setup + Presets views', () => {
             await expect(overlayPage.getByTestId('overlay-text-behind')).toHaveText('');
             await expect(page.getByTestId('setup-preview-label')).toHaveCount(0);
             await expect(page.getByTestId('setup-preview-label-after')).toHaveCount(0);
-            continue;
+            return;
           }
 
           if (layout === 'textBefore' || layout === 'textAfter') {
@@ -2317,7 +2326,8 @@ test.describe('dock Setup + Presets views', () => {
               scaleBoxRect!.y + scaleBoxRect!.height + tolerance,
             );
           }
-        }
+                  }).toPass({ timeout: 30_000 });
+}
         }
       } finally {
         close();

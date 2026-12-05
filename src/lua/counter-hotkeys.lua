@@ -37,6 +37,20 @@
 -- dock's receiving code all stay identical; only its scene membership would
 -- change.
 --
+-- WHEN THE CHANNEL IS LOOKED UP (T8)
+-- -----------------------------------
+-- At OBS startup this script loads BEFORE the scene collection's saved
+-- sources. The channel is a public source, so the collection saves it; if the
+-- script created a new one at load, the saved one arrived second and OBS
+-- renamed it "LiveCounterCommandChannel 2" (R1 Q3), then "3" on the next
+-- launch, and so on. So the script only looks for (or creates) the channel
+-- once the collection has loaded: at once when OBS already has a current
+-- scene (the script was added from Tools -> Scripts), otherwise on the
+-- FINISHED_LOADING or SCENE_COLLECTION_CHANGED frontend event. A private
+-- source would avoid the save, but obs-websocket never reports private
+-- sources, so the dock would stop hearing the keys. Leftover numbered copies
+-- from older versions are removed when the collection loads.
+--
 -- DEFAULT KEYS (T2)
 -- -----------------
 -- In script_load, a hotkey with NO saved value in this collection gets the
@@ -83,6 +97,10 @@ local KIND_PREFERENCE = {
 local FALLBACK_KIND = "text_ft2_source"
 
 local channel_source = nil
+-- T8: false until the scene collection has loaded (see WHEN THE CHANNEL IS
+-- LOOKED UP above). Until then send() drops commands instead of creating a
+-- channel that would collide with the saved one.
+local collection_ready = false
 local send_counter = 0
 
 -- Gate fix wave (M-5) — a per-load random component, seeded once in
@@ -150,6 +168,9 @@ end
 
 local function ensure_channel()
   if channel_source ~= nil then return end
+  -- T8: never before the collection has loaded (see WHEN THE CHANNEL IS
+  -- LOOKED UP above).
+  if not collection_ready then return end
 
   local existing = obs.obs_get_source_by_name(CHANNEL_NAME)
   if existing ~= nil then
@@ -189,6 +210,62 @@ local function send(cmd)
   obs.obs_data_set_string(settings, "text", json)
   obs.obs_source_update(channel_source, settings)
   obs.obs_data_release(settings)
+end
+
+-- T8: older versions left "LiveCounterCommandChannel 2", "3", ... in the
+-- collection (see WHEN THE CHANNEL IS LOOKED UP). They are this script's own
+-- scene-less copies and nothing reads them, so remove them once the
+-- collection has loaded. Only exact "<name> <number>" names are touched.
+local function remove_numbered_copies()
+  local n = 2
+  local misses = 0
+  while misses < 3 and n < 100 do
+    local copy = obs.obs_get_source_by_name(CHANNEL_NAME .. " " .. n)
+    if copy ~= nil then
+      misses = 0
+      obs.obs_source_remove(copy)
+      obs.obs_source_release(copy)
+      print("Live Counter: removed the leftover hotkey command channel '" .. CHANNEL_NAME .. " " .. n .. "'")
+    else
+      misses = misses + 1
+    end
+    n = n + 1
+  end
+end
+
+-- T8: true once OBS has a current scene, which it only has after a scene
+-- collection has loaded. Tells "added from Tools -> Scripts while OBS runs"
+-- (ready now) from "loaded at startup" (wait for the frontend event).
+local function obs_has_current_scene()
+  local ok, scene = pcall(obs.obs_frontend_get_current_scene)
+  if not ok or scene == nil then return false end
+  obs.obs_source_release(scene)
+  return true
+end
+
+local function on_collection_ready()
+  collection_ready = true
+  -- A collection switch replaces every source: drop a stale reference so
+  -- ensure_channel looks the channel up again in the new collection.
+  if channel_source ~= nil and obs.obs_source_removed(channel_source) then
+    obs.obs_source_release(channel_source)
+    channel_source = nil
+  end
+  remove_numbered_copies()
+  ensure_channel()
+  send("hello")
+end
+
+local function on_frontend_event(event)
+  if event == obs.OBS_FRONTEND_EVENT_FINISHED_LOADING or event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED then
+    on_collection_ready()
+  elseif event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING then
+    collection_ready = false
+    if channel_source ~= nil then
+      obs.obs_source_release(channel_source)
+      channel_source = nil
+    end
+  end
 end
 
 local function on_inc(pressed) if pressed then send("inc") end end
@@ -273,8 +350,14 @@ function script_load(settings)
 
   print("Live Counter: default keys applied to " .. apply_default_keys(settings) .. " of 5")
 
-  ensure_channel()
-  send("hello")
+  -- T8: the channel waits for the collection (see WHEN THE CHANNEL IS LOOKED
+  -- UP above). obslua removes this callback by itself when the script unloads.
+  obs.obs_frontend_add_event_callback(on_frontend_event)
+  if obs_has_current_scene() then
+    on_collection_ready()
+  else
+    print("Live Counter: waiting for the scene collection to load before using the hotkey command channel")
+  end
   obs.timer_add(hello_beat, HELLO_INTERVAL_MS)
 end
 

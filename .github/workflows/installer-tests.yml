@@ -2,7 +2,10 @@
 # Windows PowerShell 5.1, which only a Windows machine has; the Mac tests need
 # osascript and ditto. Runs on pushes to the test-only branch ci/windows-tests
 # (never merged) and on pull requests into main. T6 adds a job that installs
-# the real OBS Studio for Windows and runs the installer against it.
+# the real OBS Studio for Windows and runs the installer against it. T8 adds
+# a hand-started run (Actions, Run workflow) with an optional page address:
+# empty runs as a push does; given, the real-OBS job fetches install.ps1 from
+# that page and lets it download the real release zip.
 name: Installer tests
 
 on:
@@ -10,6 +13,13 @@ on:
     branches: [ci/windows-tests]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      page_url:
+        description: 'Install page address to test against, for example https://live-counter-for-obs.vercel.app (empty: this commit and its own zip)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -46,6 +56,7 @@ jobs:
       OBS_VERSION: '33.0.3'
       OBS_SHA256: 700be33c01468c2a1e43820bbcc49ba914f570f0f82250022bb680fba43b2a67
       LC_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      LC_PAGE_URL: ${{ inputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
