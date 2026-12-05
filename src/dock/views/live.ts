@@ -47,6 +47,7 @@ import { generateNonce } from '../../protocol/bus.js';
 import type { ObsWsClient } from '../../protocol/obsws-client.js';
 import type { DockSettings } from '../../protocol/persistence.js';
 import { chipFrom, liveSafetyArmed, type LiveStatusTracker, type LiveStatusSnapshot, type ChipState } from '../live-status.js';
+import { barFrom, type BarView } from '../status-bar.js';
 import {
   addOverlayButtonState,
   fixOverlayConfirmText,
@@ -455,6 +456,10 @@ export function mountLiveView(
 
     container.innerHTML = '';
 
+    // T8: the status bar is the first thing under the tabs in every Live
+    // state, as on the boards.
+    container.appendChild(renderStatusBar());
+
     if (state.recovered && !ui.recoveredDismissed) {
       container.appendChild(renderRecoveredBanner());
     }
@@ -859,19 +864,58 @@ export function mountLiveView(
     });
   }
 
-  // Shared between renderLive() (building the element fresh) and
-  // updateStatusChip() (the surgical poll/tracker-subscription update), so
-  // the data-detail/title pairing can never drift between the two paths.
-  function applyChipToElement(chipEl: HTMLElement, chip: { state: ChipState; text: string; detail: string | null }): void {
-    chipEl.dataset.state = chip.state;
-    chipEl.textContent = chip.text;
-    if (chip.detail !== null) {
-      chipEl.dataset.detail = chip.detail;
-      chipEl.title = chip.detail;
-    } else {
-      delete chipEl.dataset.detail;
-      chipEl.removeAttribute('title');
+  // T8: true once the OBS connection has been gone for longer than the
+  // grace window (the same window the Connect card uses), so a normal boot
+  // never flashes NOT CONNECTED. No client at all (a caller without OBS)
+  // never reads as offline.
+  function offlineNow(): boolean {
+    if (client === undefined) return false;
+    return !isConnected() && Date.now() - connectSince >= CONNECT_GRACE_MS;
+  }
+
+  function currentBar(): BarView {
+    const session = controller.getState().session;
+    return barFrom({
+      hasSession: session !== null,
+      offline: offlineNow(),
+      chip: session === null ? 'unknown' : chipFor(session).state,
+      overlayVisible: session?.overlayVisible ?? false,
+    });
+  }
+
+  // T8: paints one bar view onto the bar element. Shared by renderStatusBar()
+  // (a fresh element) and updateStatusBar() (the focus-safe in-place patch
+  // the poll and the tracker subscription use), so the two never drift.
+  // `status-chip` stays on the title, with the chip's own state and detail,
+  // so everything that read the old chip still finds it.
+  function paintStatusBar(bar: HTMLElement, view: BarView): void {
+    const session = controller.getState().session;
+    const chip = session === null ? null : chipFor(session);
+    bar.dataset.kind = view.kind;
+    const title = bar.querySelector<HTMLElement>('[data-testid="status-chip"]');
+    const words = bar.querySelector<HTMLElement>('[data-testid="status-bar-text"]');
+    if (title) {
+      const label = title.querySelector<HTMLElement>('.status-bar-label');
+      if (label) label.textContent = view.title;
+      title.dataset.state = chip?.state ?? 'none';
+      if (chip?.detail) {
+        title.dataset.detail = chip.detail;
+        title.title = chip.detail;
+      } else {
+        delete title.dataset.detail;
+        title.removeAttribute('title');
+      }
     }
+    if (words) words.textContent = view.text;
+    const showHide = bar.querySelector<HTMLButtonElement>('[data-testid="btn-show-hide"]');
+    if (showHide) {
+      const on = view.action === 'show' || view.action === 'hide';
+      showHide.hidden = !on;
+      showHide.textContent = on ? (view.actionLabel ?? '') : '';
+      showHide.dataset.action = on ? (view.action ?? '') : '';
+    }
+    const tryNow = bar.querySelector<HTMLButtonElement>('[data-testid="bar-try-now"]');
+    if (tryNow) tryNow.hidden = view.action !== 'try-now';
   }
 
   // Fix round 1 (Task 2.5 review, Critical 2): the once-a-second poll below
@@ -894,12 +938,47 @@ export function mountLiveView(
     }
   }
 
-  function updateStatusChip(): void {
-    const session = controller.getState().session;
-    if (session === null) return;
-    const chipEl = container.querySelector<HTMLElement>('[data-testid="status-chip"]');
-    if (!chipEl) return;
-    applyChipToElement(chipEl, chipFor(session));
+  function updateStatusBar(): void {
+    refreshConnectTiming();
+    const bar = container.querySelector<HTMLElement>('[data-testid="status-bar"]');
+    if (!bar) return;
+    paintStatusBar(bar, currentBar());
+  }
+
+  function renderStatusBar(): HTMLElement {
+    const bar = el('div', { 'data-testid': 'status-bar', class: 'status-bar', role: 'status' });
+    const words = el('div', { class: 'status-bar-words' });
+    const title = el('span', { 'data-testid': 'status-chip', class: 'status-bar-title' });
+    title.appendChild(el('span', { class: 'status-bar-dot', 'aria-hidden': 'true' }));
+    title.appendChild(el('span', { class: 'status-bar-label' }));
+    words.appendChild(title);
+    words.appendChild(el('span', { 'data-testid': 'status-bar-text', class: 'status-bar-text' }));
+    bar.appendChild(words);
+
+    const showHide = button('btn-show-hide', '', { extraClass: 'status-bar-btn' });
+    showHide.addEventListener('click', () => {
+      const session = controller.getState().session;
+      if (session === null) return;
+      // Task 3.3: only the SHOW side is guarded (hiding can never surprise
+      // the audience with a new visible change).
+      if (session.overlayVisible) {
+        dispatch({ type: 'hideOverlay', nonce: generateNonce() });
+        return;
+      }
+      guardLiveSafety(() => dispatch({ type: 'showOverlay', nonce: generateNonce() }));
+    });
+    bar.appendChild(showHide);
+
+    const tryNow = button('bar-try-now', 'Try now', { extraClass: 'status-bar-btn' });
+    tryNow.addEventListener('click', () => {
+      connectSince = Date.now();
+      client?.connect();
+      render();
+    });
+    bar.appendChild(tryNow);
+
+    paintStatusBar(bar, currentBar());
+    return bar;
   }
 
   function renderRecoveredBanner(): HTMLElement {
@@ -957,11 +1036,6 @@ export function mountLiveView(
     // (`auto-rate`), so this line fits the 300 px dock in both modes.
     root.appendChild(el('div', { 'data-testid': 'progress-line', class: 'progress-line' }, progressLabel(session)));
 
-    const chip = chipFor(session);
-    const chipEl = el('div', { 'data-testid': 'status-chip', class: 'status-chip' });
-    applyChipToElement(chipEl, chip);
-    root.appendChild(chipEl);
-
     root.appendChild(
       el(
         'div',
@@ -994,8 +1068,6 @@ export function mountLiveView(
     // unambiguous. Engine capability (the `reverse` command itself) is
     // untouched; only this view's rendering condition changed.
     if (session.mode === 'automatic') root.appendChild(renderAutoCluster(session));
-
-    root.appendChild(renderShowHideRow(session));
 
     // Decorative only — the divider separates the utility controls above
     // from the destructive pair below, so it carries no information a
@@ -1052,25 +1124,6 @@ export function mountLiveView(
       }
     });
     row.appendChild(jump);
-
-    return row;
-  }
-
-  function renderShowHideRow(session: Session): HTMLElement {
-    const row = el('div', { class: 'btn-row' });
-
-    const showHide = button('btn-show-hide', session.overlayVisible ? 'Hide' : 'Show');
-    showHide.addEventListener('click', () => {
-      // Task 3.3 — only the SHOW side is guarded (brief: "Hide is never
-      // guarded" — hiding the overlay can never surprise the audience with a
-      // NEW visible change).
-      if (session.overlayVisible) {
-        dispatch({ type: 'hideOverlay', nonce: generateNonce() });
-        return;
-      }
-      guardLiveSafety(() => dispatch({ type: 'showOverlay', nonce: generateNonce() }));
-    });
-    row.appendChild(showHide);
 
     return row;
   }
@@ -1376,7 +1429,7 @@ export function mountLiveView(
       render();
     } else {
       updateOverlayBanner();
-      updateStatusChip();
+      updateStatusBar();
     }
   }, BANNER_POLL_MS);
   document.addEventListener('keydown', onKeydown);
@@ -1387,10 +1440,10 @@ export function mountLiveView(
   // Task 3.2 — the tracker's own subscription is a SEPARATE trigger from the
   // 1s bannerPoll below: relay/ws facts can change at any moment (a bus
   // heartbeat, an Input*StateChanged event, a GetSourceActive poll landing),
-  // and reusing the same surgical, focus-safe updateStatusChip() path here
+  // and reusing the same surgical, focus-safe updateStatusBar() path here
   // means the chip reflects a change immediately rather than waiting out up
   // to one full BANNER_POLL_MS tick.
-  const unsubLiveStatus = opts.liveStatus?.subscribe(() => updateStatusChip());
+  const unsubLiveStatus = opts.liveStatus?.subscribe(() => updateStatusBar());
   const unsubIdentified = client?.on('identified', () => {
     // Ruling A item 1: every (re)identify re-seeds the shared scan, so this
     // mirror's verb is truthful from the first moment it is clickable.

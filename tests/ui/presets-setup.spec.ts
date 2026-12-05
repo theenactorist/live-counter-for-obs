@@ -3083,7 +3083,7 @@ test.describe('dock Setup + Presets views', () => {
         await expect(dock.getByTestId('current-value')).toHaveText('23');
         // Never (re-)entered complete: the overlay is still showing, not
         // hidden by a phantom completion-hide.
-        await expect(dock.getByTestId('status-chip')).toHaveText('SHOWING');
+        await expect(dock.getByTestId('status-chip')).toHaveText('SHOWN');
         await expect(overlay.getByTestId('overlay-number')).toHaveText('23');
       } finally {
         await mock.close();

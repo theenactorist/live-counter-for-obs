@@ -81,6 +81,8 @@ test.describe('Diagnostics view', () => {
   test('banner-ws click deep-links to the Diagnostics tab', async ({ page }) => {
     // Nothing listens on this port — banner-ws shows within its 3s grace window.
     await openDock(page, { port: 39433, devhook: false });
+    // T8: on Live the status bar says NOT CONNECTED; banner-ws shows on the other tabs.
+    await page.getByTestId('tab-presets').click();
     await expect(page.getByTestId('banner-ws')).toBeVisible({ timeout: 5000 });
 
     await page.getByTestId('banner-ws').click();
@@ -185,7 +187,7 @@ test.describe('Diagnostics view', () => {
 
       // Distinct gray styling, not the 'ok' row's green.
       const color = await row.locator('.diag-row-text').evaluate((el) => getComputedStyle(el).color);
-      expect(color).toBe('rgb(192, 192, 192)'); // #c0c0c0
+      expect(color).toBe('rgb(212, 213, 218)'); // #d4d5da (T8 palette)
       expect(color).not.toBe('rgb(123, 228, 149)'); // #7be495, the 'ok' color
     } finally {
       await mock.close();
@@ -499,6 +501,8 @@ test.describe('Diagnostics view', () => {
   test('banner-ws is keyboard-accessible: focus + Enter deep-links to the Diagnostics tab', async ({ page }) => {
     // Nothing listens on this port — banner-ws shows within its 3s grace window.
     await openDock(page, { port: 39444, devhook: false });
+    // T8: on Live the status bar says NOT CONNECTED; banner-ws shows on the other tabs.
+    await page.getByTestId('tab-presets').click();
     const banner = page.getByTestId('banner-ws');
     await expect(banner).toBeVisible({ timeout: 5000 });
     await expect(banner).toHaveAttribute('role', 'button');
@@ -2033,7 +2037,7 @@ test.describe('overlay address check (T2)', () => {
 // notes stay neutral grey.
 test.describe('warning notes (T4a)', () => {
   const WARN_COLOR = 'rgb(255, 214, 153)'; // #ffd699, as .banner-warn
-  const HELPER_COLOR = 'rgb(160, 160, 160)'; // #a0a0a0, .diag-note
+  const HELPER_COLOR = 'rgb(167, 168, 174)'; // #a7a8ae (T8 palette) // #a0a0a0, .diag-note
 
   test('old copy, settings, eye off and multi-source notes use the warning style; the URL note does not', async ({
     page,

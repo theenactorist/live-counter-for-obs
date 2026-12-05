@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Live Counter Dock</title>
+    <title>Live Counter</title>
     <style>
       :root {
         color-scheme: dark;
@@ -20,9 +20,9 @@
       body {
         margin: 0;
         padding: 0;
-        background: #121212;
-        color: #e8e8e8;
-        font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        background: #1d1e21;
+        color: #f1f1f3;
+        font-family: 'Instrument Sans', system-ui, -apple-system, sans-serif;
       }
       /* Task 2.15 fix (debugged live): `overflow-x: hidden` used to sit on
          BOTH `html` and `body`. Per the CSS Overflow spec, an element whose
@@ -62,7 +62,7 @@
         border-bottom: 1px solid #7a4d00;
       }
       .banner-info {
-        background: #123a52;
+        background: #3a2f14;
         color: #b3ddff;
         border-bottom: 1px solid #1f6491;
         display: flex;
@@ -77,8 +77,8 @@
         gap: 0.5rem;
         align-items: center;
         padding: 0.5rem 1rem;
-        background: #1a1a1a;
-        border-bottom: 1px solid #2a2a2a;
+        background: #232428;
+        border-bottom: 1px solid #2c2d32;
         font-size: 0.85rem;
       }
       .settings-row label {
@@ -87,9 +87,9 @@
         gap: 0.35rem;
       }
       .settings-row input {
-        background: #0f0f0f;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
         padding: 0.35rem 0.5rem;
         min-height: 32px;
@@ -110,33 +110,165 @@
          around them can let scrolled-past content show through). */
       .tabs {
         display: flex;
-        border-bottom: 1px solid #2a2a2a;
+        border-bottom: 1px solid #34353a;
         position: sticky;
         top: 0;
         z-index: 20;
-        background: #1a1a1a;
+        background: #1d1e21;
       }
+      /* T8: the boards' tab bar. Four equal tabs, the active one white with a
+         2 px gold underline; the rest grey. */
       .tabs button {
         flex: 1;
-        min-height: 44px;
-        background: #1a1a1a;
-        color: #e8e8e8;
+        min-width: 0;
+        min-height: 42px;
+        padding: 0 4px;
+        background: transparent;
+        color: #a7a8ae;
         border: none;
-        border-bottom: 3px solid transparent;
-        font-size: 1rem;
+        font: inherit;
+        font-size: 13px;
         cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
       }
       .tabs button.active {
-        border-bottom-color: #4da3ff;
-        background: #202020;
-        font-weight: 700;
+        color: #ffffff;
+        font-weight: 600;
+        box-shadow: inset 0 -2px 0 #e9b949;
+      }
+      .tabs button:focus-visible {
+        outline: 2px solid #e9b949;
+        outline-offset: -2px;
+      }
+      /* T8: the dot on Status while Status has something to check. */
+      .tab-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #f2c462;
+        flex: none;
       }
       .pane {
         padding: 1rem;
       }
+      /* T8: the Live pane runs edge to edge, so the status bar spans the
+         dock like on the boards; its content sets its own 16 px margins. */
+      .pane-live {
+        padding: 0;
+      }
+      .pane-live > :not(.status-bar) {
+        margin-left: 16px;
+        margin-right: 16px;
+      }
+      .pane-live > .banner {
+        margin: 12px 16px 0;
+        border-radius: 10px;
+        border: 0;
+      }
+      /* T8: the status bar (boards: ON AIR red, PREVIEW ONLY amber with dark
+         text, HIDDEN and NO COUNT RUNNING grey, NOT CONNECTED dark amber). */
+      .status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        min-height: 60px;
+        background: #34353a;
+        color: #ffffff;
+      }
+      .status-bar-words {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .status-bar-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 13px;
+        letter-spacing: 0.1em;
+      }
+      .status-bar-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: #8b8c92;
+        flex: none;
+      }
+      .status-bar-text {
+        font-size: 12px;
+      }
+      /* 44 px, not the boards' 40: the panel keeps its 44 px touch targets. */
+      button.ctl.status-bar-btn {
+        flex: none;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 1px solid rgba(255, 255, 255, 0.6);
+        border-radius: 9px;
+        background: transparent;
+        color: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      /* No board draws these two: a cool grey, so they never read as HIDDEN. */
+      .status-bar[data-kind='shown'],
+      .status-bar[data-kind='not-seen'] {
+        background: #2c3138;
+      }
+      .status-bar[data-kind='on-air'] {
+        background: #c7323a;
+      }
+      .status-bar[data-kind='on-air'] .status-bar-dot {
+        background: #ffffff;
+      }
+      .status-bar[data-kind='preview'] {
+        background: #d08a1a;
+        color: #1d1e21;
+      }
+      .status-bar[data-kind='preview'] .status-bar-dot {
+        background: #1d1e21;
+      }
+      .status-bar[data-kind='preview'] button.ctl.status-bar-btn {
+        border-color: rgba(29, 30, 33, 0.6);
+      }
+      .status-bar[data-kind='hidden'] button.ctl.status-bar-btn[data-action='show'],
+      .status-bar[data-kind='shown'] button.ctl.status-bar-btn[data-action='show'],
+      .status-bar[data-kind='not-seen'] button.ctl.status-bar-btn[data-action='show'] {
+        border: 0;
+        padding: 0 18px;
+        background: #e9b949;
+        color: #1d1e21;
+        font-weight: 700;
+      }
+      .status-bar[data-kind='not-connected'] {
+        background: #3a2c12;
+        color: #f7e2b2;
+      }
+      .status-bar[data-kind='not-connected'] .status-bar-text {
+        color: #e8d3a2;
+      }
+      .status-bar[data-kind='not-connected'] .status-bar-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 0;
+        background: #f2c462;
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17.5v.01'/%3E%3C/svg%3E") center / contain no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17.5v.01'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
+      .status-bar[data-kind='not-connected'] button.ctl.status-bar-btn {
+        border-color: #f2c462;
+        padding: 0 14px;
+      }
       .live-empty {
         padding: 2rem 1rem;
-        color: #a0a0a0;
+        color: #a7a8ae;
         font-size: 1.1rem;
       }
       .live-empty button.ctl {
@@ -151,8 +283,8 @@
         flex-direction: column;
         gap: 0.5rem;
         align-items: flex-start;
-        background: #1a1a1a;
-        border: 1px solid #2a2a2a;
+        background: #232428;
+        border: 1px solid #2c2d32;
         border-radius: 6px;
         padding: 0.9rem;
         margin-top: 0.5rem;
@@ -163,9 +295,9 @@
         gap: 0.35rem;
       }
       .connect-card input {
-        background: #0f0f0f;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
         padding: 0.35rem 0.5rem;
         min-height: 40px;
@@ -179,7 +311,7 @@
          names what connecting actually buys, and the chip below is the
          permanent way back once "Not now" has been clicked. */
       .connect-optional-note {
-        color: #a0a0a0;
+        color: #a7a8ae;
         font-size: 0.85rem;
         max-width: 34rem;
       }
@@ -191,16 +323,16 @@
         font-weight: 700;
         letter-spacing: 0.03em;
         border-radius: 999px;
-        background: #2a2a2a;
-        color: #c0c0c0;
-        border: 1px solid #444;
+        background: #2c2d32;
+        color: #d4d5da;
+        border: 1px solid #3a3b41;
         margin-bottom: 0.6rem;
       }
       /* Gate fix wave — secondary explanatory line under a control (the
          add-overlay scan's "already exists in <scene>" note, and the
          password-free-URL note beside it). */
       .diag-note {
-        color: #a0a0a0;
+        color: #a7a8ae;
         font-size: 0.85rem;
         margin: 0.35rem 0;
       }
@@ -236,7 +368,7 @@
         margin: 0.25rem 0;
       }
       .progress-line {
-        color: #b0b0b0;
+        color: #a7a8ae;
         font-size: 0.95rem;
         margin-bottom: 0.5rem;
       }
@@ -273,9 +405,9 @@
         border: 1px solid #6b1f1f;
       }
       .status-chip[data-state='unknown'] {
-        background: #2a2a2a;
-        color: #c0c0c0;
-        border: 1px solid #444;
+        background: #2c2d32;
+        color: #d4d5da;
+        border: 1px solid #3a3b41;
       }
       .action-feedback {
         min-height: 1.2rem;
@@ -293,19 +425,30 @@
         min-height: 44px;
         min-width: 44px;
         padding: 0.5rem 0.9rem;
-        font-size: 1rem;
-        background: #2a2a2a;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
-        border-radius: 6px;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        background: #26272b;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
+        border-radius: 10px;
         cursor: pointer;
+      }
+      button.ctl:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #e9b949;
+        outline-offset: 2px;
       }
       button.ctl:disabled {
         opacity: 0.4;
         cursor: not-allowed;
       }
       button.ctl.danger {
-        border-color: #6b1f1f;
+        border-color: #3a3b41;
+        color: #f08a8d;
       }
       /* Task 2.10 — live-view hierarchy (PRD §9, AC 23): +1/-1 get their own
          row so +1 can visually outweigh -1 (larger flex share AND a taller
@@ -331,7 +474,7 @@
       }
       .live-danger-divider {
         height: 1px;
-        background: #2a2a2a;
+        background: #2c2d32;
         border: none;
         margin: 0.9rem 0 0.6rem;
       }
@@ -346,8 +489,8 @@
         flex-wrap: wrap;
         gap: 0.5rem;
         align-items: center;
-        background: #1a1a1a;
-        border: 1px solid #2a2a2a;
+        background: #232428;
+        border: 1px solid #2c2d32;
         border-radius: 6px;
         padding: 0.6rem;
         margin-bottom: 0.75rem;
@@ -358,9 +501,9 @@
         overflow-wrap: anywhere;
       }
       .jump-box input {
-        background: #0f0f0f;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
         padding: 0.35rem 0.5rem;
         min-height: 32px;
@@ -396,7 +539,7 @@
          overflow at the 300 px dock width all on its own) and restyled to
          match the rest of the dark UI. */
       .setup-group {
-        border: 1px solid #2a2a2a;
+        border: 1px solid #2c2d32;
         border-radius: 6px;
         margin: 0 0 0.9rem;
         padding: 0.75rem;
@@ -405,7 +548,7 @@
       .setup-group-legend {
         padding: 0 0.3rem;
         font-size: 0.8rem;
-        color: #a0a0a0;
+        color: #a7a8ae;
         text-transform: uppercase;
         letter-spacing: 0.04em;
       }
@@ -422,15 +565,15 @@
       }
       .form-label {
         font-size: 0.8rem;
-        color: #a0a0a0;
+        color: #a7a8ae;
       }
       .form-row input[type='text'],
       .form-row input[type='number'],
       .form-row input[type='search'],
       .form-row select {
-        background: #0f0f0f;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
         padding: 0.4rem 0.5rem;
         min-height: 40px;
@@ -441,8 +584,8 @@
         min-height: 40px;
         width: 4rem;
         padding: 0.15rem;
-        background: #0f0f0f;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
       }
       .field-error {
@@ -470,7 +613,7 @@
         z-index: 1000;
       }
       .field-hint {
-        color: #a0a0a0;
+        color: #a7a8ae;
         font-size: 0.85rem;
         margin-bottom: 0.6rem;
       }
@@ -481,7 +624,7 @@
       }
       .range-value {
         font-size: 0.85rem;
-        color: #a0a0a0;
+        color: #a7a8ae;
         min-width: 4.5rem;
       }
       /* Task 2.15 (operator feedback: "add a label to the preview... fix
@@ -505,19 +648,19 @@
         position: sticky;
         top: var(--tab-bar-height, 44px);
         z-index: 10;
-        background: #121212;
+        background: #1d1e21;
         padding-bottom: 0.6rem;
       }
       .setup-preview-caption {
         font-size: 0.75rem;
-        color: #a0a0a0;
+        color: #a7a8ae;
         text-transform: uppercase;
         letter-spacing: 0.04em;
         margin-bottom: 0.35rem;
       }
       .setup-preview-wrap {
-        background: #0f0f0f;
-        border: 1px solid #2a2a2a;
+        background: #141518;
+        border: 1px solid #2c2d32;
         border-radius: 6px;
         padding: 1rem;
         margin-bottom: 0.75rem;
@@ -591,18 +734,18 @@
         flex-direction: column;
         align-items: center;
         gap: 0.3rem;
-        background: #1a1a1a;
-        border: 1px solid #3a3a3a;
+        background: #232428;
+        border: 1px solid #3a3b41;
         border-radius: 6px;
         padding: 0.5rem 0.6rem;
         min-width: 64px;
         min-height: 64px;
         cursor: pointer;
-        color: #e8e8e8;
+        color: #f1f1f3;
       }
       .layout-thumb-btn.selected {
-        border-color: #4da3ff;
-        background: #123a52;
+        border-color: #e9b949;
+        background: #3a2f14;
       }
       .layout-thumb {
         display: flex;
@@ -629,7 +772,7 @@
         transform: translate(-50%, -50%);
       }
       .layout-thumb-bar {
-        background: #6ab0ff;
+        background: #e9b949;
         border-radius: 2px;
       }
       .layout-thumb-bar-label {
@@ -651,7 +794,7 @@
       }
       .layout-thumb-caption {
         font-size: 0.7rem;
-        color: #a0a0a0;
+        color: #a7a8ae;
         text-align: center;
       }
       .list-header {
@@ -659,16 +802,16 @@
       }
       .list-header input {
         width: 100%;
-        background: #0f0f0f;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
         padding: 0.4rem 0.5rem;
         min-height: 40px;
       }
       .list-row {
-        background: #1a1a1a;
-        border: 1px solid #2a2a2a;
+        background: #232428;
+        border: 1px solid #2c2d32;
         border-radius: 6px;
         padding: 0.75rem;
         margin-bottom: 0.6rem;
@@ -678,12 +821,12 @@
         font-size: 1.05rem;
       }
       .list-row-desc {
-        color: #b0b0b0;
+        color: #a7a8ae;
         font-size: 0.9rem;
         margin: 0.15rem 0;
       }
       .list-row-meta {
-        color: #808080;
+        color: #8b8c92;
         font-size: 0.8rem;
         margin-bottom: 0.5rem;
       }
@@ -692,8 +835,8 @@
         display: flex;
         flex-direction: column;
         gap: 0.5rem;
-        background: #1a1a1a;
-        border: 1px solid #2a2a2a;
+        background: #232428;
+        border: 1px solid #2c2d32;
         border-radius: 6px;
         padding: 0.6rem;
         margin-bottom: 0.75rem;
@@ -714,9 +857,9 @@
         width: auto;
       }
       .import-panel textarea {
-        background: #0f0f0f;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
         padding: 0.5rem;
         font-family: ui-monospace, monospace;
@@ -728,7 +871,7 @@
       /* Task 2.8 — Diagnostics view */
       .diag-section-title {
         font-size: 0.8rem;
-        color: #a0a0a0;
+        color: #a7a8ae;
         text-transform: uppercase;
         letter-spacing: 0.04em;
         margin: 0.9rem 0 0.4rem;
@@ -748,8 +891,8 @@
         align-items: baseline;
         padding: 0.5rem 0.6rem;
         border-radius: 6px;
-        background: #1a1a1a;
-        border: 1px solid #2a2a2a;
+        background: #232428;
+        border: 1px solid #2c2d32;
         font-size: 0.9rem;
       }
       .diag-row-label {
@@ -779,10 +922,10 @@
          arrived this boot) must never read as a success state. Matches
          .status-chip[data-state='unknown']'s own neutral gray. */
       .diag-row[data-state='neutral'] {
-        border-color: #444;
+        border-color: #3a3b41;
       }
       .diag-row[data-state='neutral'] .diag-row-text {
-        color: #c0c0c0;
+        color: #d4d5da;
       }
       .diag-url-row {
         display: flex;
@@ -794,9 +937,9 @@
       .diag-url-row input {
         flex: 1;
         min-width: 12rem;
-        background: #0f0f0f;
-        color: #e8e8e8;
-        border: 1px solid #3a3a3a;
+        background: #141518;
+        color: #f1f1f3;
+        border: 1px solid #3a3b41;
         border-radius: 4px;
         padding: 0.4rem 0.5rem;
         min-height: 40px;
@@ -809,8 +952,8 @@
       .diag-log {
         max-height: 16rem;
         overflow-y: auto;
-        background: #0f0f0f;
-        border: 1px solid #2a2a2a;
+        background: #141518;
+        border: 1px solid #2c2d32;
         border-radius: 6px;
         padding: 0.5rem;
         font-family: ui-monospace, monospace;
@@ -819,7 +962,7 @@
       }
       .diag-log-line {
         padding: 0.1rem 0;
-        border-bottom: 1px solid #1e1e1e;
+        border-bottom: 1px solid #26272b;
         word-break: break-word;
       }
     </style>
@@ -827,16 +970,18 @@
   <body>
     <div id="app">
       <div data-testid="app-shell">
+        <!-- T8: tabs in the boards' order, Live first. Diagnostics is now
+             Status (the testid stays, so every link to it still works). -->
+        <nav class="tabs" aria-label="Panel">
+          <button type="button" data-testid="tab-live" class="active">Live</button>
+          <button type="button" data-testid="tab-presets">Presets</button>
+          <button type="button" data-testid="tab-setup">Setup</button>
+          <button type="button" data-testid="tab-diagnostics"><span class="tab-label">Status</span><span data-testid="status-dot" class="tab-dot" aria-hidden="true" hidden></span></button>
+        </nav>
         <div data-testid="banner-ws" class="banner banner-warn" hidden></div>
-        <div class="tabs">
-          <button data-testid="tab-presets">Presets</button>
-          <button data-testid="tab-setup">Setup</button>
-          <button data-testid="tab-live" class="active">Live</button>
-          <button data-testid="tab-diagnostics">Diagnostics</button>
-        </div>
+        <div data-testid="pane-live" class="pane pane-live"></div>
         <div data-testid="pane-presets" class="pane" hidden></div>
         <div data-testid="pane-setup" class="pane" hidden></div>
-        <div data-testid="pane-live" class="pane"></div>
         <div data-testid="pane-diagnostics" class="pane" hidden></div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import '../styles/fonts.css';
+import '../styles/dock-fonts.css';
 
 /**
  * Task 2.5/2.6/2.8: real dock shell. Boots the full stack (ObsWsClient ->
@@ -206,7 +207,20 @@ function main(): void {
   // force an immediate checklist + log refresh (Task 2.8 brief) instead of
   // waiting out the periodic 2s poll.
   let diagnosticsHandle: DiagnosticsViewHandle | null = null;
+  // T8: which tab is showing (the connection banner hides on Live) and the
+  // dot on the Status tab. `onTabActivated` is set once the banner helpers
+  // below exist.
+  let activeTab: TabName = 'live';
+  let onTabActivated: (() => void) | null = null;
+  const statusTab = shell.tabButtons.diagnostics;
+  const statusDot = statusTab.querySelector<HTMLElement>('[data-testid="status-dot"]');
+  function setStatusDot(toCheck: number): void {
+    if (statusDot) statusDot.hidden = toCheck === 0;
+    statusTab.setAttribute('aria-label', toCheck === 0 ? 'Status' : `Status, ${toCheck} ${toCheck === 1 ? 'thing' : 'things'} to check`);
+  }
   const tabs = wireTabs(shell, (name) => {
+    activeTab = name;
+    onTabActivated?.();
     if (name === 'presets') presetsHandle?.refresh();
     else if (name === 'diagnostics') diagnosticsHandle?.refresh();
     // Task 2.18 — re-syncs Setup's reconfigure-relevant fields from the
@@ -344,13 +358,23 @@ function main(): void {
   // guarantee which "everything cleared" the operator actually ended up with.
   let resetInFlight = false;
 
-  function showBannerWs(text: string): void {
+  // T8: the Live tab says NOT CONNECTED in its own status bar, so the
+  // connection banner stays out of the way there; a storage write failure
+  // still shows on every tab.
+  let bannerWsKind: 'ws' | 'storage' | null = null;
+  function paintBannerWs(): void {
+    shell.bannerWs.hidden = bannerWsKind === null || (bannerWsKind === 'ws' && activeTab === 'live');
+  }
+  function showBannerWs(text: string, kind: 'ws' | 'storage' = 'ws'): void {
     shell.bannerWs.textContent = text;
-    shell.bannerWs.hidden = false;
+    if (bannerWsKind !== 'storage') bannerWsKind = kind;
+    paintBannerWs();
   }
   function hideBannerWs(): void {
-    shell.bannerWs.hidden = true;
+    if (bannerWsKind === 'ws') bannerWsKind = null;
+    paintBannerWs();
   }
+  onTabActivated = paintBannerWs;
 
   // Reported to DockStorage's constructor: a failed localStorage write (quota
   // exceeded, disabled storage) surfaces via the same banner element used for
@@ -362,7 +386,7 @@ function main(): void {
   function onWriteError(key: string, err: unknown): void {
     // eslint-disable-next-line no-console
     console.error(`[dock] storage write failed for "${key}"`, err);
-    showBannerWs('Local storage write failed. Settings and session may not be saved. See console for details.');
+    showBannerWs('Local storage write failed. Settings and session may not be saved. See console for details.', 'storage');
   }
 
   function boot(wsPort: number, wsPassword: string, bootOpts: { justReset?: boolean } = {}): void {
@@ -697,6 +721,8 @@ function main(): void {
       // row's "seen ≤/> 90s ago" check is always evaluated against the
       // CURRENT time when Diagnostics reads it, not whatever it was at mount.
       bridgeSeenAt: () => bridgeLastSeenAt,
+      // T8: the dot on the Status tab while Status has something to check.
+      onChecksChange: (toCheck) => setStatusDot(toCheck),
       ...diagnosticsOpts,
     });
 

@@ -701,7 +701,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
         window.dispatchEvent(new CustomEvent('obsSourceActiveChanged', { detail: { active: true } }));
       });
 
-      await expect(dock.getByTestId('status-chip')).toHaveText('LIVE', { timeout: 3000 });
+      await expect(dock.getByTestId('status-chip')).toHaveText('ON AIR', { timeout: 3000 });
       await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'live');
       expect(mock.requestLog.filter((t) => t === 'GetSourceActive')).toHaveLength(0);
     } finally {
@@ -729,7 +729,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
 
       await startSession(dock, { startValue: 0, finishValue: 10, mode: 'manual' });
       await expect(overlay.getByTestId('overlay-number')).toHaveText('0', { timeout: 3000 });
-      await expect(dock.getByTestId('status-chip')).toHaveText('SHOWING', { timeout: 3000 });
+      await expect(dock.getByTestId('status-chip')).toHaveText('SHOWN', { timeout: 3000 });
 
       await mock.close(); // ws goes away entirely, mid-session
       closed = true;
@@ -738,12 +738,16 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       // — comfortably inside the 800ms freshness window — so the chip stays
       // at the render-driven SHOWING the whole time, well past one window.
       await dock.waitForTimeout(1500);
-      await expect(dock.getByTestId('status-chip')).toHaveText('SHOWING');
+      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'showing');
+      // T8: once the connection has been gone past the grace window, the bar
+      // says NOT CONNECTED; the chip's own state underneath keeps tracking.
+      await expect(dock.getByTestId('status-bar')).toHaveAttribute('data-kind', 'not-connected', { timeout: 5000 });
+      await expect(dock.getByTestId('status-chip')).toHaveText('NOT CONNECTED');
+      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'showing');
 
       // Now the overlay page itself goes away — no more heartbeats at all.
       await overlay.close();
-      await expect(dock.getByTestId('status-chip')).toHaveText('UNKNOWN', { timeout: 3000 });
-      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'unknown');
+      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'unknown', { timeout: 3000 });
     } finally {
       if (!closed) await mock.close();
     }

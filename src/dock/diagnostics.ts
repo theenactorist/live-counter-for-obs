@@ -82,6 +82,12 @@ export interface MountDiagnosticsViewOptions {
   bridgeSeenAt: () => number | null;
   /** Overrides the 90s hotkeys-row staleness threshold (test seam, mirrors `overlaySilenceMs`). */
   hotkeyStaleMs?: number;
+  /**
+   * T8: called after every checklist update with how many checks need the
+   * operator (rows in 'warn' or 'fail'). main.ts shows the dot on the Status
+   * tab from it, so the dot and the rows can never disagree.
+   */
+  onChecksChange?: (toCheck: number) => void;
 }
 
 export type RowState = 'ok' | 'warn' | 'fail' | 'neutral';
@@ -1524,8 +1530,20 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     updateAddOverlayUi();
   }
 
+  // T8: the Status tab's dot reads this count (see onChecksChange).
+  let lastReportedChecks = -1;
+  function reportChecks(): void {
+    const toCheck = [rowStorage, rowWs, rowTransport, rowOverlay, rowHotkeys].filter(
+      (r) => r.row.dataset.state === 'warn' || r.row.dataset.state === 'fail',
+    ).length;
+    if (toCheck === lastReportedChecks) return;
+    lastReportedChecks = toCheck;
+    opts.onChecksChange?.(toCheck);
+  }
+
   function refresh(): void {
     updateChecklist();
+    reportChecks();
     updateLog();
     updateOverlayUrl();
     // Ruling A item 1: a tab activation re-establishes the verdict too — the
@@ -1545,9 +1563,13 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   // `hidden` attribute main.ts's wireTabs() toggles on tab switch, so this
   // is a cheap, always-correct visibility check with no extra state to keep
   // in sync.
+  // T8: the checklist itself is also re-read while the tab is hidden (it
+  // only sets a few text nodes), so the Status tab's dot stays current from
+  // Live. The log still waits for the tab.
   const pollHandle = setInterval(() => {
-    if (container.hidden) return;
     updateChecklist();
+    reportChecks();
+    if (container.hidden) return;
     updateLog();
   }, refreshMs);
 

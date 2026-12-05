@@ -523,7 +523,7 @@ test.describe('dock Live view', () => {
       injectOverlayHeartbeat(mock);
 
       const chip = page.getByTestId('status-chip');
-      await expect(chip).toHaveText('SHOWING');
+      await expect(chip).toHaveText('SHOWN');
       await expect(chip).toHaveAttribute('data-state', 'showing');
 
       await page.getByTestId('btn-show-hide').click();
@@ -531,7 +531,7 @@ test.describe('dock Live view', () => {
       await expect(chip).toHaveAttribute('data-state', 'hidden');
 
       await page.getByTestId('btn-show-hide').click();
-      await expect(chip).toHaveText('SHOWING');
+      await expect(chip).toHaveText('SHOWN');
     } finally {
       await mock.close();
     }
@@ -562,13 +562,18 @@ test.describe('dock Live view', () => {
 
     const chip = page.getByTestId('status-chip');
     await expect(chip).toHaveAttribute('data-state', 'showing');
-    await expect(chip).toHaveText('SHOWING');
+    await expect(chip).toHaveText('SHOWN');
 
     await mock.close(); // server goes away mid-session; no further heartbeats arrive either
 
     await expect(chip).toHaveAttribute('data-state', 'unknown', { timeout: 5000 });
-    await expect(chip).toHaveText('UNKNOWN');
-    await expect(page.getByTestId('banner-ws')).toBeVisible({ timeout: 5000 });
+    // T8: on Live the bar itself says NOT CONNECTED (banner-ws stays for the
+    // other tabs).
+    await expect(page.getByTestId('status-bar')).toHaveAttribute('data-kind', 'not-connected', { timeout: 5000 });
+    await expect(chip).toHaveText('NOT CONNECTED');
+    await expect(page.getByTestId('banner-ws')).toBeHidden();
+    await page.getByTestId('tab-presets').click();
+    await expect(page.getByTestId('banner-ws')).toBeVisible();
   });
 
   // Task 3.2 — the ws layer end to end: a real obs-websocket source
@@ -593,7 +598,7 @@ test.describe('dock Live view', () => {
       await expect(chip).toHaveAttribute('data-detail', 'Source not visible in OBS');
 
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
       await expect(chip).toHaveAttribute('data-state', 'live');
     } finally {
       await mock.close();
@@ -610,7 +615,7 @@ test.describe('dock Live view', () => {
 
       const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
       await page.getByTestId('btn-show-hide').click(); // operator Hide -> overlayVisible false
       await expect(chip).toHaveText('HIDDEN');
@@ -636,7 +641,7 @@ test.describe('dock Live view', () => {
       await expect(chip).toHaveAttribute('data-state', 'hidden', { timeout: 3000 }); // baseline: active/showing both false
 
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: false, showing: true });
-      await expect(chip).toHaveText('SHOWING (PREVIEW)', { timeout: 3000 });
+      await expect(chip).toHaveText('PREVIEW ONLY', { timeout: 3000 });
       await expect(chip).toHaveAttribute('data-state', 'showing-preview');
       await expect(chip).toHaveAttribute('data-detail', 'Preview or projector only, not in Program');
     } finally {
@@ -662,12 +667,12 @@ test.describe('dock Live view', () => {
       const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true, showing: true });
       injectOverlayHeartbeat(mock, { obsActive: true, obsShowing: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
       mock.removeInput(OVERLAY_INPUT_NAME); // the overlay page goes with it: no further heartbeats
 
       await expect(chip).toHaveAttribute('data-state', 'unknown', { timeout: 5000 });
-      await expect(chip).toHaveText('UNKNOWN');
+      await expect(chip).toHaveText('OVERLAY NOT FOUND');
       await expect(chip).toHaveAttribute('data-detail', 'No overlay page seen yet');
       await expect(chip).toHaveAttribute('title', 'No overlay page seen yet');
 
@@ -691,10 +696,12 @@ test.describe('dock Live view', () => {
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
 
       const chip = page.getByTestId('status-chip');
+      // T8: the colour is now the whole status bar's.
+      const bar = page.getByTestId('status-bar');
       const backgrounds = new Map<string, string>();
       const record = async (state: string): Promise<void> => {
         await expect(chip).toHaveAttribute('data-state', state, { timeout: 3000 });
-        const bg = await chip.evaluate((node) => getComputedStyle(node).backgroundColor);
+        const bg = await bar.evaluate((node) => getComputedStyle(node).backgroundColor);
         expect(bg, `${state} background`).not.toBe('rgba(0, 0, 0, 0)');
         expect(bg, `${state} background`).not.toBe('transparent');
         backgrounds.set(state, bg);
@@ -714,8 +721,11 @@ test.describe('dock Live view', () => {
       await page.getByTestId('btn-show-hide').click(); // Hide is never guarded
       await record('hidden');
 
-      // Each state reads differently at a glance, LIVE vs HIDDEN included.
-      expect(new Set(backgrounds.values()).size).toBe(5);
+      // T8: ON AIR, PREVIEW ONLY and HIDDEN each read differently at a
+      // glance; SHOWN and OVERLAY NOT FOUND share one cool grey (no board).
+      expect(new Set(backgrounds.values()).size).toBe(4);
+      expect(backgrounds.get('live')).not.toBe(backgrounds.get('hidden'));
+      expect(backgrounds.get('showing')).toBe(backgrounds.get('unknown'));
     } finally {
       await mock.close();
     }
@@ -800,10 +810,14 @@ test.describe('dock Live view', () => {
     // Nothing listens on this port — the client will never identify.
     await openDock(page, { port: 39217, devhook: false });
 
-    await expect(page.getByTestId('banner-ws')).toBeVisible({ timeout: 5000 });
-    await expect(page.getByTestId('banner-ws')).toContainText('WebSocket Server Settings');
     await expect(page.getByTestId('connect-card')).toBeVisible();
     await expect(page.getByTestId('live-empty')).toHaveCount(0);
+    // T8: the card covers the connection on Live; banner-ws shows on the
+    // other tabs.
+    await expect(page.getByTestId('banner-ws')).toBeHidden();
+    await page.getByTestId('tab-setup').click();
+    await expect(page.getByTestId('banner-ws')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('banner-ws')).toContainText('WebSocket Server Settings');
   });
 
   test('recovered banner shows after restoring a session from storage, status is paused', async ({ page }) => {
@@ -937,7 +951,8 @@ test.describe('dock Live view', () => {
     // fires once the client fails to (re)identify within its 3s grace
     // window — the *reason* here is a truly dead server rather than a
     // not-yet-entered password, but the visible symptom is the same banner.
-    await expect(page.getByTestId('banner-ws')).toBeVisible({ timeout: 5000 });
+    // T8: on Live that is the status bar's NOT CONNECTED.
+    await expect(page.getByTestId('status-bar')).toHaveAttribute('data-kind', 'not-connected', { timeout: 5000 });
 
     // Reload against the SAME (still-dead) port: the value must come back
     // from localStorage, not from the (unreachable) server.
@@ -1488,7 +1503,7 @@ test.describe('dock Live view', () => {
 
       const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 }); // ws layer landed and trusted, merged active === true
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 }); // ws layer landed and trusted, merged active === true
 
       const showHide = page.getByTestId('btn-show-hide');
       const confirm = page.getByTestId('live-safety-confirm');
@@ -1534,7 +1549,7 @@ test.describe('dock Live view', () => {
 
       const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
       await page.getByTestId('btn-jump').click();
       await page.getByTestId('jump-input').fill('4');
@@ -1569,7 +1584,7 @@ test.describe('dock Live view', () => {
 
       const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
       const safetyConfirm = page.getByTestId('live-safety-confirm');
       const resetConfirm = page.getByTestId('reset-confirm');
@@ -1683,7 +1698,7 @@ test.describe('dock Live view', () => {
 
       const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
       const showHide = page.getByTestId('btn-show-hide');
       const confirm = page.getByTestId('live-safety-confirm');
@@ -1703,7 +1718,7 @@ test.describe('dock Live view', () => {
       await expect(page.getByTestId('live-empty')).toBeVisible();
 
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 }); // still armed, fresh session
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 }); // still armed, fresh session
 
       await showHide.click(); // Hide
       await showHide.click(); // Show — re-armed for the NEW session
@@ -1735,7 +1750,7 @@ test.describe('dock Live view', () => {
 
       const chip = page.getByTestId('status-chip');
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
       // Open the safety confirm via Jump, but never resolve it — End the
       // session (the unguarded action) while it's still pending.
@@ -1757,7 +1772,7 @@ test.describe('dock Live view', () => {
       // guarded action, never an unprompted stale one, and session A's
       // pending jump must never land on it.
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
-      await expect(chip).toHaveText('LIVE', { timeout: 3000 });
+      await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
       await expect(confirm).toHaveCount(0); // no unprompted re-appearance
       await expect(page.getByTestId('current-value')).toHaveText('0'); // session A's jump never replayed
 
@@ -1789,7 +1804,7 @@ test.describe('dock Live view', () => {
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
 
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
-      await expect(page.getByTestId('status-chip')).toHaveText('LIVE', { timeout: 3000 });
+      await expect(page.getByTestId('status-chip')).toHaveText('ON AIR', { timeout: 3000 });
 
       const showHide = page.getByTestId('btn-show-hide');
       await showHide.click(); // Hide, never guarded

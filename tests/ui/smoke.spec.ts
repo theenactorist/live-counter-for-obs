@@ -65,9 +65,17 @@ test.describe('dock.html', () => {
       // well within the 3s first-run grace period, so the banner never shows.
       await expect(page.getByTestId('banner-ws')).toBeHidden();
 
+      // T8: the panel's text face is Instrument Sans (self-hosted, inlined),
+      // and the count uses Oswald 600, both from the design boards.
       await page.evaluate(() => document.fonts.ready);
-      const interLoaded = await page.evaluate(() => document.fonts.check('16px Inter'));
-      expect(interLoaded).toBe(true);
+      const fonts = await page.evaluate(() => ({
+        instrument: document.fonts.check('16px "Instrument Sans"'),
+        instrumentBold: document.fonts.check('700 16px "Instrument Sans"'),
+        body: getComputedStyle(document.body).fontFamily,
+      }));
+      expect(fonts.instrument).toBe(true);
+      expect(fonts.instrumentBold).toBe(true);
+      expect(fonts.body).toContain('Instrument Sans');
 
       expect(errors).toEqual([]);
 
