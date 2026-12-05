@@ -58,7 +58,14 @@ Download `live-counter-for-obs.zip` from the latest release and unzip it. Quit O
 
 Your Mac asks only the first time.
 
-**On Windows**, double-click `Install Live Counter.bat`. If Windows says **Windows protected your PC**, click **More info**, then **Run anyway**. If it asks **Do you want to run this file?**, click **Run**. If Windows blocks the file and offers no way to run it, use the PowerShell line above instead. (These Windows steps have not been tried on a real Windows PC yet.)
+**On Windows**, double-click `Install Live Counter.bat`. The first time, Windows may show a warning:
+
+- If it says **Windows protected your PC**, click **More info**, then **Run anyway**.
+- If a box called **Open File - Security Warning** asks **Do you want to run this file?**, click **Run**.
+
+If Windows blocks the file and offers no way to run it, use the PowerShell line above instead.
+
+Windows is tested automatically: every release installs the real OBS and Live Counter on a Windows test machine and checks the result. The two warnings above are still to be confirmed on a real Windows PC.
 
 ## What the installer changes
 
