@@ -594,7 +594,8 @@ export function mountLiveView(
       big.addEventListener('click', () => startFromIdle(first));
       wrap.appendChild(big);
 
-      const others = list.filter((p) => p.id !== first.id);
+      // Newest first, as the board draws them.
+      const others = list.filter((p) => p.id !== first.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       if (others.length > 0) {
         wrap.appendChild(el('span', { class: 'live-section-label' }, 'OTHER PRESETS'));
         const ul = el('ul', { class: 'live-preset-list' });

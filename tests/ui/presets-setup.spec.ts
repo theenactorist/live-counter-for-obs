@@ -5135,7 +5135,7 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('setup-fold-look')).toContainText('Centre, white, medium');
 
         await page.getByTestId('setup-look-cornerBadge').click();
-        await expect(page.getByTestId('setup-number-size')).toHaveValue('96');
+        await expect(page.getByTestId('setup-number-size')).toHaveValue('130');
         await expect(page.getByTestId('setup-preview-stage')).toHaveAttribute('data-look', 'cornerBadge');
 
         await page.getByTestId('setup-look-plain').click();

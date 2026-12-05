@@ -33,9 +33,9 @@ export type LookType = Pick<StyleConfig, 'layout' | 'fontFamily' | 'numberColor'
 // Proportions from the board (a 390 px wide stage), sized for a 1920×1080
 // canvas.
 export const LOOK_TYPE: Record<OverlayLook, LookType> = {
-  lowerThird: { layout: 'textBefore', fontFamily: 'Oswald', numberColor: '#e9b949', textColor: '#ffffff', numberSizePx: 112, textSizePx: 36 },
-  centre: { layout: 'textAbove', fontFamily: 'Oswald', numberColor: '#ffffff', textColor: '#ffffff', numberSizePx: 240, textSizePx: 44 },
-  cornerBadge: { layout: 'textAbove', fontFamily: 'Oswald', numberColor: '#1d1e21', textColor: '#3a2c08', numberSizePx: 96, textSizePx: 28 },
+  lowerThird: { layout: 'textBefore', fontFamily: 'Oswald', numberColor: '#e9b949', textColor: '#ffffff', numberSizePx: 150, textSizePx: 48 },
+  centre: { layout: 'textAbove', fontFamily: 'Oswald', numberColor: '#ffffff', textColor: '#ffffff', numberSizePx: 360, textSizePx: 64 },
+  cornerBadge: { layout: 'textAbove', fontFamily: 'Oswald', numberColor: '#1d1e21', textColor: '#3a2c08', numberSizePx: 130, textSizePx: 36 },
 };
 
 /** "No backdrop": the type every style had before 0.5 (DEFAULT_STYLE's colours and sizes, Inter). */
