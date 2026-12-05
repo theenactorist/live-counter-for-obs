@@ -57,8 +57,9 @@ The automated suites cannot prove real-OBS behavior: CEF permissions, `window.ob
   - **Result:** PASS: Preview-only → SHOWING (PREVIEW) ("Preview or projector only — not in Program"); Transition → LIVE within 3 s; pulled out of Program → SHOWING (PREVIEW); back → LIVE.
 - [x] D2. With the overlay render-hidden (dock Hide) while its source is in Program → chip reads HIDDEN with the "source is live in Program" detail (hover the chip for the title text).
   - **Result:** PASS: Hide while the source is in Program → HIDDEN with title "Source is live in Program — Show would be visible immediately"; Show → LIVE (no repeat confirm this session).
-- [-] D3. Kill the websocket server mid-session (Tools → WebSocket Server Settings → disable): with the overlay page still running, chip falls back to render-level SHOWING/HIDDEN (not UNKNOWN); re-enable → LIVE detection returns after reconnect with fresh (not stale) state.
+- [x] D3. Kill the websocket server mid-session (Tools → WebSocket Server Settings → disable): with the overlay page still running, chip falls back to render-level SHOWING/HIDDEN (not UNKNOWN); re-enable → LIVE detection returns after reconnect with fresh (not stale) state.
   - **Result:** PARTIAL (server not disabled via GUI during the automated run): with the dock's own connection cut (wrong password) the chip fell back to render-level SHOWING, never UNKNOWN; restoring the password brought LIVE back fresh after reload.
+  - **Result (T6, 2026-12-04, OBS 33.0.1 macOS):** PASS, server-off simulated (the screen was locked, so the WebSocket Server Settings dialog was not clicked). The dock was pointed at a local relay in front of the OBS WebSocket server and the relay was killed mid-count, so the connection dropped and every reconnect was refused, as when the server is turned off. Automatic mode at 1 count every 0.5 s: chip LIVE → SHOWING within 3 s, never UNKNOWN; the overlay kept counting over the direct link to the 50 finish; Hide → HIDDEN, Show → SHOWING while offline. Relay back → reconnected and LIVE within 10 s. Freshness: with the server gone, Program was switched to a scene without the overlay; on reconnect the chip read SHOWING (PREVIEW) "Preview or projector only, not in Program", not a stale LIVE; switching Program back → LIVE.
 - [x] D4. Also remove/close the overlay source entirely → chip goes UNKNOWN ("No overlay page seen yet" detail after ~10 s).
   - **Result:** PASS after fix 65b3377 (first run FAILED: chip stuck on HIDDEN "Source not visible in OBS"): on the fixed build, removing the overlay source → SHOWING for one heartbeat, then UNKNOWN "No overlay page seen yet" within 10 s; re-adding via the dock plus one Transition → LIVE.
 - [x] D5. `window.obsstudio` relay reality check: with the websocket password cleared (B1 state), Program/Preview transitions still move the chip — proving the zero-config primary layer. If the chip does NOT move in this state, record which CEF event surface failed (the Lua-side is unaffected; this is the overlay page's obsstudio events) — the ws layer still covers it, but note it for the README.
@@ -66,28 +67,38 @@ The automated suites cannot prove real-OBS behavior: CEF permissions, `window.ob
 
 ## E. Live-safety warnings (Task 3.3)
 
-- [ ] E1. With the source live in Program and overlay hidden: dock Show → the blocking confirm appears with the "live in Program" text; Cancel does nothing; Show again → confirm; Continue → overlay shows; subsequent Show/Reset/Jump this session → no more confirms.
-- [ ] E2. End the session, start a new one → the confirm arms again (once).
-- [ ] E3. Studio Mode OFF, fresh session, no activity data (e.g. right after B1's ws-off state): first guarded action shows the "Studio Mode is off" variant.
+- [x] E1. With the source live in Program and overlay hidden: dock Show → the blocking confirm appears with the "live in Program" text; Cancel does nothing; Show again → confirm; Continue → overlay shows; subsequent Show/Reset/Jump this session → no more confirms.
+  - **Result (T6, 2026-12-04, OBS 33.0.1 macOS):** PASS: Hide while LIVE → chip HIDDEN "Source is live in Program. Show would be visible immediately."; Show → "The counter source is live in Program. This change is visible to your audience immediately." with "Continue (don't ask again this session)" and Cancel; Cancel → still hidden; Show → confirm again; Continue → overlay shown, LIVE. Then Hide and Show, Reset (only its own "Reset to start value?", cancelled) and Jump to 44 → no live-safety confirm.
+- [x] E2. End the session, start a new one → the confirm arms again (once).
+  - **Result (T6):** PASS: End, hide overlay; Start session (0 to 50, manual); Hide, then Show → the live-in-Program confirm again; Continue; Hide and Show again → no confirm. Note: Start session itself put the counter back on air (0, LIVE) with no confirm; Start is not one of the guarded actions (PRD AC 14 and section 8: Show, Reset, Jump).
+- [x] E3. Studio Mode OFF, fresh session, no activity data (e.g. right after B1's ws-off state): first guarded action shows the "Studio Mode is off" variant.
+  - **Result (T6):** PASS: Studio Mode turned off and the overlay source removed (no overlay page, so no activity data; chip UNKNOWN "No overlay page seen yet"); fresh session; Hide, then Show → "Studio Mode is off and the counter's live state is unknown. This change may be visible immediately." Cancelled. The overlay was then added back with Diagnostics → Add overlay to my scene ("Overlay added to Counter test") and Studio Mode turned on again.
 - [x] E4. Press the Show/Hide **hotkey** while armed → NO dialog, overlay toggles, event log shows the `bridge-show-while-live` line.
   - **Result:** PASS (run alongside C7): Show/Hide hotkey while LIVE showed no dialog and logged `bridge-show-while-live`.
 
 ## F. Source-settings diagnostic + multi-source (Task 3.4)
 
-- [ ] F1. Manually break the overlay Browser Source (set width 1280 on a 1920 canvas, tick "Shutdown source when not visible") → Diagnostics names both mismatches with expected values; Live view mirrors the note. Fix via the Fix button → notes clear.
-- [ ] F2. The eye toggle (source visibility) off → the "eye is off" note appears; on → clears.
-- [ ] F3. Duplicate the overlay source into another scene → the multiple-sources warning names both; delete the duplicate → warning clears.
-- [ ] F4. Hand-edit the source URL to include `pw=...` then use Fix → the confirmation includes the password-replacement sentence, and the saved URL is password-free.
+- [x] F1. Manually break the overlay Browser Source (set width 1280 on a 1920 canvas, tick "Shutdown source when not visible") → Diagnostics names both mismatches with expected values; Live view mirrors the note. Fix via the Fix button → notes clear.
+  - **Result (T6, 2026-12-04, OBS 33.0.1 macOS):** PASS: width 1280 and shutdown on → Diagnostics "width 1280, expected 1920; "Shutdown source when not visible" is on, expected off". The note appears after **Check again** (the dock checks the source when it connects and on Check again, not when the source's settings change). The Live view shows the same note on its no-session screen. Fix overlay settings → "This will set 'Live Counter Overlay' to 1920×1080, point it at <dist>/overlay.html and reload it on air." → Apply → "Overlay settings updated"; notes gone in both views; OBS shows 1920×1080, shutdown off.
+- [x] F2. The eye toggle (source visibility) off → the "eye is off" note appears; on → clears.
+  - **Result (T6):** PASS (each after Check again): eye off → "The source's eye is off in this scene (hidden in OBS)" in Diagnostics and Live; eye on → gone in both.
+- [x] F3. Duplicate the overlay source into another scene → the multiple-sources warning names both; delete the duplicate → warning clears.
+  - **Result (T6):** PASS: a second Browser Source with the same overlay address in another scene → "The overlay is in 2 sources: Live Counter Overlay, Live Counter Overlay copy. Delete the extra one so LIVE shows correctly." in Diagnostics and Live; copy deleted from its scene → Check again → warning gone. (obs-websocket's RemoveInput answered success but left the copy in its scene; removing the scene item, as the operator's delete does, removed it.)
+- [x] F4. Hand-edit the source URL to include `pw=...` then use Fix → the confirmation includes the password-replacement sentence, and the saved URL is password-free.
+  - **Result (T6):** PASS (with a dummy value, not the real password): the Fix confirm ends "This replaces the existing URL, which contained the WebSocket password. The saved one is password-free."; Apply → "Overlay settings updated"; the saved URL has no `pw=`.
 
 ## G. Regression sweep (quick)
 
-- [ ] G1. Counting, undo, jump, automatic mode with faster/slower all behave in the real dock; overlay animates only the configured target.
+- [x] G1. Counting, undo, jump, automatic mode with faster/slower all behave in the real dock; overlay animates only the configured target.
+  - **Result (T6, 2026-12-04, OBS 33.0.1 macOS):** PASS: label "Score" (text before), pop animation. +1, +1, +1, −1, Undo, Jump 10 → 1, 3, 2, 3, 10 on dock and overlay (the Jump in the new session asked the live-safety confirm first, as designed). Animations recorded on the overlay page: target number → only the number; text → only the label spans; both → only the shared container. Automatic: Switch to Automatic starts paused (Resume); at 1 count every 1.5 s, 6 s → +4; Faster three times → 1 count every 0.5 s, 4 s → +8; Pause held the value.
 - [x] G2. Update session mid-count (range + look) applies without restarting the count.
   - **Result:** PASS (incidental): Update session mid-count changed the on-air number colour and size without restarting the count.
-- [ ] G3. Preset save shows the confirmation; save without title shows the inline title error.
+- [x] G3. Preset save shows the confirmation; save without title shows the inline title error.
+  - **Result (T6):** PASS: Save with no title → "Title is required to save"; with a title → "Preset 'T6 check preset' saved ✓".
 - [x] G4. OBS full restart mid-session → session restores Paused at the right value (the restore may briefly show "Restoring session…").
   - **Result:** PASS: full OBS restart mid-session → session restored at the right value with the restore banner; the dock reconnected and the Hotkeys row recovered within ~20 s.
-- [ ] G5. Glyph warning: type `→` in the label → warning appears naming the character; overlay still renders (possibly with a fallback glyph — that's the point of the warning).
+- [x] G5. Glyph warning: type `→` in the label → warning appears naming the character; overlay still renders (possibly with a fallback glyph — that's the point of the warning).
+  - **Result (T6):** PASS: label "Score →" → "may not display: →"; after Update session the overlay draws "Score →" (Inter, the arrow from a fallback font).
 
 ## Recording results
 
