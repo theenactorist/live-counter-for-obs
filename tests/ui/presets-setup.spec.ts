@@ -1437,6 +1437,8 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-template').fill('x {count} y'); // non-empty before AND after
         await page.getByTestId('setup-anim-type').selectOption('pop');
         await page.getByTestId('setup-anim-target').selectOption('number');
+        // The longest it goes, so it is still running when checked under load.
+        await page.getByTestId('setup-anim-duration').fill('2000');
 
         await page.getByTestId('setup-test-anim').click();
 
@@ -1461,6 +1463,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-template').fill('x {count} y');
         await page.getByTestId('setup-anim-type').selectOption('pop');
         await page.getByTestId('setup-anim-target').selectOption('text');
+        await page.getByTestId('setup-anim-duration').fill('2000');
 
         await page.getByTestId('setup-test-anim').click();
 
@@ -1481,6 +1484,8 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-template').fill('x {count} y');
         await page.getByTestId('setup-anim-type').selectOption('pop');
         await page.getByTestId('setup-anim-target').selectOption('both');
+        // The longest it goes, so it is still running when checked under load.
+        await page.getByTestId('setup-anim-duration').fill('2000');
 
         await page.getByTestId('setup-test-anim').click();
 
@@ -1502,6 +1507,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-layout-textBehind').click();
         await page.getByTestId('setup-anim-type').selectOption('pop');
         await page.getByTestId('setup-anim-target').selectOption('text');
+        await page.getByTestId('setup-anim-duration').fill('2000');
 
         await page.getByTestId('setup-test-anim').click();
 
@@ -1944,7 +1950,15 @@ test.describe('dock Setup + Presets views', () => {
         // the defaults). A second pass with deliberately non-default sizes,
         // colours and typeface is what makes those words load-bearing.
         const passes: Array<{ name: string; style: Omit<typeof DEFAULT_STYLE, 'layout'>; drive: () => Promise<void> }> = [
-          { name: 'DEFAULT_STYLE', style: defaultStyle, drive: async () => {} },
+          // T8 part 7: new forms start in the Lower third look; No backdrop
+          // puts the form back on the pre-0.5 type, which is DEFAULT_STYLE.
+          {
+            name: 'DEFAULT_STYLE',
+            style: defaultStyle,
+            drive: async () => {
+              await page.getByTestId('setup-look-plain').click();
+            },
+          },
           {
             name: 'non-default sizes/colours/typeface',
             style: {
@@ -2016,7 +2030,7 @@ test.describe('dock Setup + Presets views', () => {
           // bring the button to the middle first.
           const layoutBtn = page.getByTestId(`setup-layout-${layout}`);
           await layoutBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-          await layoutBtn.click();
+          await layoutBtn.click({ timeout: 5000 });
           await page.getByTestId('setup-template').fill(template ?? '');
           await expect(page.getByTestId('setup-preview-number')).toHaveText('5');
 
@@ -2028,10 +2042,14 @@ test.describe('dock Setup + Presets views', () => {
           // dock — transform never changes computed style values, only
           // rendered position/size, so this holds regardless of scaling.)
           const readStyle = (locator: Locator): Promise<{ fontSize: string; fontFamily: string; color: string }> =>
-            locator.evaluate((el) => {
-              const s = getComputedStyle(el);
-              return { fontSize: s.fontSize, fontFamily: s.fontFamily, color: s.color };
-            });
+            locator.evaluate(
+              (el) => {
+                const s = getComputedStyle(el);
+                return { fontSize: s.fontSize, fontFamily: s.fontFamily, color: s.color };
+              },
+              undefined,
+              { timeout: 3000 },
+            );
           const overlayNumberStyle = await readStyle(overlayPage.getByTestId('overlay-number'));
           const setupNumberStyle = await readStyle(page.getByTestId('setup-preview-number'));
           expect(setupNumberStyle.fontSize).toBe(overlayNumberStyle.fontSize);
@@ -2063,9 +2081,9 @@ test.describe('dock Setup + Presets views', () => {
           }
 
           if (layout === 'textBefore' || layout === 'textAfter') {
-            const overlayBefore = await overlayPage.getByTestId('overlay-text-before').boundingBox();
-            const overlayNumber = await overlayPage.getByTestId('overlay-number').boundingBox();
-            const overlayAfter = await overlayPage.getByTestId('overlay-text-after').boundingBox();
+            const overlayBefore = await overlayPage.getByTestId('overlay-text-before').boundingBox({ timeout: 3000 });
+            const overlayNumber = await overlayPage.getByTestId('overlay-number').boundingBox({ timeout: 3000 });
+            const overlayAfter = await overlayPage.getByTestId('overlay-text-after').boundingBox({ timeout: 3000 });
             expect(overlayBefore).not.toBeNull();
             expect(overlayNumber).not.toBeNull();
             expect(overlayAfter).not.toBeNull();
@@ -2073,8 +2091,8 @@ test.describe('dock Setup + Presets views', () => {
             if (layout === 'textBefore') {
               // Label (a token-less "Score") sits BEFORE the number in both.
               expect(overlayNumber!.x).toBeGreaterThanOrEqual(overlayBefore!.x + overlayBefore!.width - 1);
-              const setupLabel = await page.getByTestId('setup-preview-label').boundingBox();
-              const setupNumber = await page.getByTestId('setup-preview-number').boundingBox();
+              const setupLabel = await page.getByTestId('setup-preview-label').boundingBox({ timeout: 3000 });
+              const setupNumber = await page.getByTestId('setup-preview-number').boundingBox({ timeout: 3000 });
               expect(setupLabel).not.toBeNull();
               expect(setupNumber).not.toBeNull();
               expect(setupNumber!.x).toBeGreaterThanOrEqual(setupLabel!.x + setupLabel!.width - 1);
@@ -2092,8 +2110,8 @@ test.describe('dock Setup + Presets views', () => {
             } else {
               // Label sits AFTER the number in both — the opposite side.
               expect(overlayAfter!.x).toBeGreaterThanOrEqual(overlayNumber!.x + overlayNumber!.width - 1);
-              const setupLabel = await page.getByTestId('setup-preview-label-after').boundingBox();
-              const setupNumber = await page.getByTestId('setup-preview-number').boundingBox();
+              const setupLabel = await page.getByTestId('setup-preview-label-after').boundingBox({ timeout: 3000 });
+              const setupNumber = await page.getByTestId('setup-preview-number').boundingBox({ timeout: 3000 });
               expect(setupLabel).not.toBeNull();
               expect(setupNumber).not.toBeNull();
               expect(setupLabel!.x).toBeGreaterThanOrEqual(setupNumber!.x + setupNumber!.width - 1);
@@ -2109,10 +2127,10 @@ test.describe('dock Setup + Presets views', () => {
           }
 
           if (layout === 'textAbove' || layout === 'textBelow') {
-            const overlayLabel = await overlayPage.getByTestId('overlay-text-before').boundingBox();
-            const overlayNumber = await overlayPage.getByTestId('overlay-number').boundingBox();
-            const setupLabel = await page.getByTestId('setup-preview-label').boundingBox();
-            const setupNumber = await page.getByTestId('setup-preview-number').boundingBox();
+            const overlayLabel = await overlayPage.getByTestId('overlay-text-before').boundingBox({ timeout: 3000 });
+            const overlayNumber = await overlayPage.getByTestId('overlay-number').boundingBox({ timeout: 3000 });
+            const setupLabel = await page.getByTestId('setup-preview-label').boundingBox({ timeout: 3000 });
+            const setupNumber = await page.getByTestId('setup-preview-number').boundingBox({ timeout: 3000 });
             expect(overlayLabel).not.toBeNull();
             expect(overlayNumber).not.toBeNull();
             expect(setupLabel).not.toBeNull();
@@ -2128,10 +2146,10 @@ test.describe('dock Setup + Presets views', () => {
           }
 
           if (layout === 'textBehind') {
-            const overlayGhost = await overlayPage.getByTestId('overlay-text-behind').boundingBox();
-            const overlayNumber = await overlayPage.getByTestId('overlay-number').boundingBox();
-            const setupGhost = await page.getByTestId('setup-preview-label').boundingBox();
-            const setupNumber = await page.getByTestId('setup-preview-number').boundingBox();
+            const overlayGhost = await overlayPage.getByTestId('overlay-text-behind').boundingBox({ timeout: 3000 });
+            const overlayNumber = await overlayPage.getByTestId('overlay-number').boundingBox({ timeout: 3000 });
+            const setupGhost = await page.getByTestId('setup-preview-label').boundingBox({ timeout: 3000 });
+            const setupNumber = await page.getByTestId('setup-preview-number').boundingBox({ timeout: 3000 });
             expect(overlayGhost).not.toBeNull();
             expect(overlayNumber).not.toBeNull();
             expect(setupGhost).not.toBeNull();
@@ -2146,16 +2164,16 @@ test.describe('dock Setup + Presets views', () => {
             // Renders larger than the number, in both.
             const overlayGhostFontSize = await overlayPage
               .getByTestId('overlay-text-behind')
-              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize), undefined, { timeout: 3000 });
             const overlayNumberFontSize = await overlayPage
               .getByTestId('overlay-number')
-              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize), undefined, { timeout: 3000 });
             const setupGhostFontSize = await page
               .getByTestId('setup-preview-label')
-              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize), undefined, { timeout: 3000 });
             const setupNumberFontSize = await page
               .getByTestId('setup-preview-number')
-              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+              .evaluate((el) => parseFloat(getComputedStyle(el).fontSize), undefined, { timeout: 3000 });
             expect(overlayGhostFontSize).toBeGreaterThan(overlayNumberFontSize);
             expect(setupGhostFontSize).toBeGreaterThan(setupNumberFontSize);
 
@@ -2169,7 +2187,7 @@ test.describe('dock Setup + Presets views', () => {
             // preview must actually SHOW the whole ghost too, not merely
             // contain a node whose geometry would be right if it were
             // visible.
-            const scaleBoxRect = await page.locator('.setup-preview-scale-box').boundingBox();
+            const scaleBoxRect = await page.locator('.setup-preview-scale-box').boundingBox({ timeout: 3000 });
             expect(scaleBoxRect).not.toBeNull();
             const tolerance = 1; // sub-pixel rounding on the scale factor
             expect(setupGhost!.x).toBeGreaterThanOrEqual(scaleBoxRect!.x - tolerance);
@@ -5069,7 +5087,7 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('setup-fold-end')).toContainText('Stay on screen');
         await page.getByTestId('setup-fold-look').click();
         await expect(page.getByTestId('setup-number-size')).toBeVisible();
-        await expect(page.getByTestId('setup-fold-look')).toContainText('96 px');
+        await expect(page.getByTestId('setup-fold-look')).toContainText('Lower third, Oswald, 112 px');
         await page.reload();
         await page.getByTestId('tab-setup').click();
         await expect(page.getByTestId('setup-number-size')).toBeVisible();
@@ -5090,6 +5108,133 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('setup-range-summary')).toHaveText('Counting down, 1 step.');
         await expect(page.getByTestId('setup-group-how')).toContainText('How it counts');
         await expect(page.getByTestId('setup-mode-manual')).toHaveAttribute('aria-pressed', 'true');
+      } finally {
+        await mock.close();
+      }
+    });
+  });
+
+  // --- T8 part 7: overlay looks ------------------------------------------
+  test.describe('T8 part 7: overlay looks', () => {
+    test('a new preset starts in Lower third; each look sets its type and the summary', async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await openDock(page, { port: mock.port, devhook: false });
+        await page.getByTestId('tab-setup').click();
+        await expect(page.getByTestId('setup-look-lowerThird')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('setup-font')).toHaveValue('Oswald');
+        await expect(page.getByTestId('setup-number-color')).toHaveValue('#e9b949');
+        await expect(page.getByTestId('setup-preview-stage')).toHaveAttribute('data-look', 'lowerThird');
+
+        await page.getByTestId('setup-look-centre').click();
+        await expect(page.getByTestId('setup-look-centre')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('setup-look-lowerThird')).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByTestId('setup-layout-textAbove')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('setup-fold-look')).toContainText('Centre, Oswald, 240 px');
+
+        await page.getByTestId('setup-look-cornerBadge').click();
+        await expect(page.getByTestId('setup-number-size')).toHaveValue('96');
+        await expect(page.getByTestId('setup-preview-stage')).toHaveAttribute('data-look', 'cornerBadge');
+
+        await page.getByTestId('setup-look-plain').click();
+        await expect(page.getByTestId('setup-preview-stage')).toHaveCount(0);
+        await expect(page.getByTestId('setup-font')).toHaveValue('Inter');
+        await expect(page.getByTestId('setup-fold-look')).toContainText('No backdrop, Inter, 96 px');
+      } finally {
+        await mock.close();
+      }
+    });
+
+    test('each look draws its backdrop on the real overlay, where the look puts it, and the preview matches', async ({ page, context }) => {
+      const mock = await startMockObs();
+      try {
+        const overlay = await context.newPage();
+        await overlay.setViewportSize({ width: 1920, height: 1080 });
+        await overlay.goto(`${OVERLAY_URL}?port=${mock.port}`);
+        await openDock(page, { port: mock.port, devhook: false });
+        await page.getByTestId('tab-setup').click();
+        await page.getByTestId('setup-template').fill('HALLELUJAH × {count}');
+
+        const expected = {
+          lowerThird: { bg: 'rgba(18, 17, 20, 0.86)', where: (b: { x: number; y: number; width: number; height: number }) => {
+            expect(Math.round(b.x)).toBe(80);
+            expect(Math.round(b.y + b.height)).toBe(1080 - 80);
+          } },
+          centre: { bg: 'rgba(0, 0, 0, 0.58)', where: (b: { x: number; y: number; width: number; height: number }) => {
+            expect(Math.abs(b.x + b.width / 2 - 960)).toBeLessThan(2);
+            expect(Math.abs(b.y + b.height / 2 - 540)).toBeLessThan(2);
+          } },
+          cornerBadge: { bg: 'rgb(233, 185, 73)', where: (b: { x: number; y: number; width: number; height: number }) => {
+            expect(Math.round(b.x + b.width)).toBe(1920 - 70);
+            expect(Math.round(b.y)).toBe(70);
+          } },
+        } as const;
+
+        let started = false;
+        for (const look of ['lowerThird', 'centre', 'cornerBadge'] as const) {
+          await page.getByTestId('tab-setup').click();
+          await page.getByTestId(`setup-look-${look}`).click();
+          if (!started) {
+            await page.getByTestId('setup-start-session').click();
+            started = true;
+          } else {
+            await page.getByTestId('setup-update-session').click();
+          }
+          const content = overlay.getByTestId('overlay-content');
+          await expect(content).toHaveAttribute('data-look', look, { timeout: 5000 });
+          await expect(content).toHaveCSS('background-color', expected[look].bg);
+          const box = await content.boundingBox();
+          expect(box).not.toBeNull();
+          expected[look].where(box!);
+          // The preview draws the same frame (transform never changes computed style).
+          const preview = page.getByTestId('setup-preview');
+          await expect(preview).toHaveCSS('background-color', expected[look].bg);
+          const radius = await content.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+          await expect(preview).toHaveCSS('border-top-left-radius', radius);
+        }
+      } finally {
+        await mock.close();
+      }
+    });
+
+    test('a preset saved before looks keeps its own style: no backdrop, placed as before', async ({ page, context }) => {
+      const mock = await startMockObs();
+      try {
+        const overlay = await context.newPage();
+        await overlay.goto(`${OVERLAY_URL}?port=${mock.port}`);
+        await openDock(page, { port: mock.port, devhook: false });
+        const old = {
+          schemaVersion: 2,
+          id: 'old-preset',
+          title: 'Old look',
+          description: null,
+          startValue: 0,
+          finishValue: 10,
+          mode: 'manual',
+          intervalSeconds: 1,
+          template: 'Score {count}',
+          style: { ...DEFAULT_STYLE, layout: 'textBefore' },
+          animation: { type: 'none', target: 'number', durationMs: 300 },
+          completion: { kind: 'hold' },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        };
+        await page.getByTestId('tab-presets').click();
+        await importFile(page, JSON.stringify({ app: 'live-counter', kind: 'preset-export', v: 1, exportedAt: new Date().toISOString(), presets: [old] }));
+        await expect(page.getByTestId('import-confirm')).toContainText('1 preset added from the file');
+        const row = page.getByTestId('preset-row').filter({ hasText: 'Old look' });
+        await row.getByTestId('preset-more').click();
+        await row.getByTestId('preset-load').click();
+        await expect(page.getByTestId('setup-look-plain')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('setup-font')).toHaveValue('Inter');
+
+        await page.getByTestId('tab-presets').click();
+        await row.getByTestId('preset-start').click();
+        const content = overlay.getByTestId('overlay-content');
+        await expect(overlay.getByTestId('overlay-number')).toHaveText('0', { timeout: 5000 });
+        await expect(content).toHaveAttribute('data-look', '');
+        await expect(content).toHaveCSS('border-top-left-radius', '0px');
+        await expect(content).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       } finally {
         await mock.close();
       }

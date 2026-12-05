@@ -4,6 +4,9 @@ export type Direction = 'up' | 'down';
 // Task 2.11 (operator feedback, PRD §8.8) — six overlay presentation shapes.
 // See the module doc on `StyleConfig.layout` below for what each one means.
 export type OverlayLayout = 'numberOnly' | 'textBefore' | 'textAfter' | 'textAbove' | 'textBelow' | 'textBehind';
+// T8 part 7: the three overlay looks (see src/shared/overlay-looks.ts). A
+// style without one draws as before (no backdrop, placed by alignH/alignV).
+export type OverlayLook = 'lowerThird' | 'centre' | 'cornerBadge';
 
 export const SESSION_SCHEMA_VERSION = 1;
 // Task 2.11: bumped 1 -> 2 for StyleConfig's new required `layout` field. A v1
@@ -109,6 +112,8 @@ export interface StyleConfig {
   //  - textBehind: the label rendered as a large, low-opacity ghost centered
   //    behind the number; same substitution rule as above/below.
   layout: OverlayLayout;
+  // T8 part 7: optional, so every preset saved before it keeps its own style.
+  look?: OverlayLook;
 }
 export interface Preset {
   schemaVersion: number; id: string; title: string; description: string | null;
@@ -158,6 +163,7 @@ const ANIMATION_TARGETS = ['number', 'text', 'both'] as const;
 const ALIGN_H = ['left', 'center', 'right'] as const;
 const ALIGN_V = ['top', 'middle', 'bottom'] as const;
 const LAYOUTS = ['numberOnly', 'textBefore', 'textAfter', 'textAbove', 'textBelow', 'textBehind'] as const;
+export const LOOKS = ['lowerThird', 'centre', 'cornerBadge'] as const;
 
 function isUndoEntry(x: unknown): x is UndoEntry {
   if (!isPlainObject(x)) return false;
@@ -201,7 +207,7 @@ export function isStyleConfig(x: unknown): x is StyleConfig {
   if (!isPlainObject(x)) return false;
   const {
     fontFamily, fontWeight, numberSizePx, textSizePx, numberColor, textColor,
-    alignH, alignV, outline, shadow, background, paddingPx, layout,
+    alignH, alignV, outline, shadow, background, paddingPx, layout, look,
   } = x;
   return (
     typeof fontFamily === 'string' &&
@@ -216,7 +222,8 @@ export function isStyleConfig(x: unknown): x is StyleConfig {
     isNullOr(shadow, isShadow) &&
     isNullOr(background, isBackground) &&
     isFiniteNumber(paddingPx) &&
-    isOneOf(layout, LAYOUTS)
+    isOneOf(layout, LAYOUTS) &&
+    (look === undefined || isOneOf(look, LOOKS))
   );
 }
 

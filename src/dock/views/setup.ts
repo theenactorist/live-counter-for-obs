@@ -48,7 +48,8 @@
 // content — every dynamic string this view renders goes through
 // `textContent`/`.value`, never `innerHTML`.
 import type { OnAirConfirm } from '../on-air-confirm.js';
-import type { Preset, StyleConfig, AnimationConfig, CompletionConfig, Mode, OverlayLayout, Session } from '../../engine/types.js';
+import type { Preset, StyleConfig, AnimationConfig, CompletionConfig, Mode, OverlayLayout, OverlayLook, Session } from '../../engine/types.js';
+import { LOOK_LABELS, LOOK_CAPTIONS, LOOK_TYPE, PLAIN_TYPE, DEFAULT_LOOK, PLAIN_LOOK_LABEL, lookPlacement } from '../../shared/overlay-looks.js';
 import { SPEED_LEVELS, isValidCountValue, isPreset, PRESET_SCHEMA_VERSION, MAX_VALUE } from '../../engine/types.js';
 import { applyCommand, type SessionConfig } from '../../engine/counter.js';
 import type { SessionController, ControllerState } from '../controller.js';
@@ -111,7 +112,7 @@ const FONTS = ['Inter', 'Oswald'] as const;
 // presentation field dirty" check can never silently drift from the set of
 // fields actually being prefilled/resolved.
 const PRESENTATION_FIELDS = [
-  'template', 'layout', 'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
+  'template', 'look', 'layout', 'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
   'animType', 'animTarget', 'animDurationMs',
 ] as const;
 
@@ -220,6 +221,7 @@ type SetupField =
   | 'finishValue'
   | 'intervalSeconds'
   | 'template'
+  | 'look'
   | 'layout'
   | 'numberSizePx'
   | 'numberColor'
@@ -239,6 +241,9 @@ interface SetupUiState {
   mode: Mode;
   intervalSeconds: number;
   template: string;
+  // T8 part 7 — the overlay look (null: no backdrop, as every preset before
+  // 0.5 draws).
+  look: OverlayLook | null;
   // Task 2.11 — which of the six overlay presentation shapes this preset/
   // session uses; see engine/types.ts's OverlayLayout doc comment.
   layout: OverlayLayout;
@@ -342,16 +347,16 @@ function defaultUiState(): SetupUiState {
     mode: 'manual',
     intervalSeconds: 1,
     template: '',
-    // 'textBefore' (an inline layout) matches the pre-2.11 default behavior
-    // (an operator-authored template always required `{count}`) exactly, so
-    // every template-validation test written before this gallery existed
-    // keeps passing unchanged.
-    layout: 'textBefore',
-    numberSizePx: String(DEFAULT_NUMBER_SIZE_PX),
-    numberColor: '#ffffff',
-    textSizePx: String(DEFAULT_TEXT_SIZE_PX),
-    textColor: '#cccccc',
-    fontFamily: 'Inter',
+    // T8 part 7: new presets start in the Lower third look, with its type
+    // (Oswald, a gold number, white words). Its layout is 'textBefore', the
+    // pre-2.11 default, so template validation is unchanged.
+    look: DEFAULT_LOOK,
+    layout: LOOK_TYPE[DEFAULT_LOOK].layout,
+    numberSizePx: String(LOOK_TYPE[DEFAULT_LOOK].numberSizePx),
+    numberColor: LOOK_TYPE[DEFAULT_LOOK].numberColor,
+    textSizePx: String(LOOK_TYPE[DEFAULT_LOOK].textSizePx),
+    textColor: LOOK_TYPE[DEFAULT_LOOK].textColor,
+    fontFamily: LOOK_TYPE[DEFAULT_LOOK].fontFamily,
     animType: 'none',
     animTarget: 'number',
     animDurationMs: 300,
@@ -460,6 +465,8 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
   //    clip that matters is this element's own box, which by construction is
   //    exactly big enough for everything inside it.
   let previewScaleBox: HTMLElement | null = null;
+  // T8 part 7: the 16:9 stage a look's preview sits on (null without a look).
+  let previewStage: HTMLElement | null = null;
   let previewScaleInner: HTMLElement | null = null;
   // OVERLAY-2 note, also rebuilt by `renderPreviewBlock()` on every render.
   let previewOverflowNote: HTMLElement | null = null;
@@ -511,6 +518,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     contentRoot.style.marginLeft = '';
     contentRoot.style.marginTop = '';
     scaleBox.style.height = '';
+    scaleBox.style.width = '';
 
     // Ruling A (F1) — the preview's TRUE visual extent, which
     // `scrollWidth`/`scrollHeight` alone cannot see. The `textBehind` ghost
@@ -559,15 +567,29 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     const overhangLeft = rootRect.left - left;
     const overhangTop = rootRect.top - top;
 
-    const available = scaleBox.clientWidth;
-    // T8 part 5: the board draws the preview in a fixed 16:9 frame. The
-    // preview stays pinned under the tabs, so it must not grow with the
-    // number size: fit the width, and a height of 16:9 of that width, at
-    // most 200 px.
-    const maxHeight = Math.min(available * (9 / 16), 200);
-    const widthFactor = available > 0 && unionWidth > available ? available / unionWidth : 1;
-    const heightFactor = maxHeight > 0 && unionHeight > maxHeight ? maxHeight / unionHeight : 1;
-    const factor = Math.min(widthFactor, heightFactor);
+    let factor: number;
+    const stage = previewStage;
+    if (stage !== null && ui.look !== null) {
+      // T8 part 7: on a look's stage the counter is drawn at its true size
+      // relative to the canvas (the stage is the canvas, scaled), and sits
+      // where the look puts it, the look's margin scaled the same way.
+      const canvas = canvasSize();
+      const stageWidth = stage.clientWidth;
+      factor = stageWidth > 0 ? Math.min(1, stageWidth / canvas.width) : 1;
+      const stageHeight = stageWidth * (canvas.height / canvas.width);
+      stage.style.height = `${Math.round(stageHeight)}px`;
+      stage.style.padding = `${Math.round(lookPlacement(ui.look).marginPx * factor)}px`;
+    } else {
+      const available = scaleBox.clientWidth;
+      // T8 part 5: the board draws the preview in a fixed 16:9 frame. The
+      // preview stays pinned under the tabs, so it must not grow with the
+      // number size: fit the width, and a height of 16:9 of that width, at
+      // most 200 px.
+      const maxHeight = Math.min(available * (9 / 16), 200);
+      const widthFactor = available > 0 && unionWidth > available ? available / unionWidth : 1;
+      const heightFactor = maxHeight > 0 && unionHeight > maxHeight ? maxHeight / unionHeight : 1;
+      factor = Math.min(widthFactor, heightFactor);
+    }
 
     if (overhangLeft > 0) contentRoot.style.marginLeft = `${overhangLeft}px`;
     if (overhangTop > 0) contentRoot.style.marginTop = `${overhangTop}px`;
@@ -582,6 +604,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // without this the box would keep the full, unscaled height and leave a
     // tall empty gap beneath the now-smaller preview.
     scaleBox.style.height = `${unionHeight * factor}px`;
+    if (stage !== null && ui.look !== null) scaleBox.style.width = `${unionWidth * factor}px`;
   }
 
   // Task 2.15 review-driven fix — `fitPreviewToScale()` above only ever ran
@@ -695,6 +718,12 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     'fontWeight' | 'alignH' | 'alignV' | 'outline' | 'shadow' | 'background' | 'paddingPx'
   > = { fontWeight: 700, alignH: 'center', alignV: 'middle', outline: null, shadow: null, background: null, paddingPx: 8 };
 
+  /** T8 part 7: sets or clears `look` on a built style. */
+  function withLook(style: StyleConfig, look: OverlayLook | null | undefined): StyleConfig {
+    const { look: _old, ...rest } = style;
+    return look ? { ...rest, look } : rest;
+  }
+
   function buildStyle(): StyleConfig {
     // Task 3.0 (parked ruling) — spread the loaded preset's full style (or
     // the hardcoded defaults, for a form that never loaded one) FIRST, then
@@ -703,7 +732,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // align/padding) were always rebuilt from the hardcoded defaults below,
     // silently flattening an IMPORTED preset's outline/shadow/etc. on every
     // Save (and Start, which also calls this).
-    return {
+    return withLook({
       ...(ui.baseStyle ?? UNMODELLED_STYLE_DEFAULTS),
       fontFamily: ui.fontFamily,
       // Non-null by construction: every caller is gated behind
@@ -713,7 +742,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       numberColor: ui.numberColor,
       textColor: ui.textColor,
       layout: ui.layout,
-    };
+    }, ui.look);
   }
 
   function buildAnimation(): AnimationConfig {
@@ -852,6 +881,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     if (presentation) {
       if (!ui.dirtyFields.has('template')) ui.template = presentation.template ?? '';
       if (!ui.dirtyFields.has('layout')) ui.layout = presentation.style.layout;
+      if (!ui.dirtyFields.has('look')) ui.look = presentation.style.look ?? null;
       if (!ui.dirtyFields.has('numberSizePx')) ui.numberSizePx = String(presentation.style.numberSizePx);
       if (!ui.dirtyFields.has('numberColor')) ui.numberColor = presentation.style.numberColor;
       if (!ui.dirtyFields.has('textSizePx')) ui.textSizePx = String(presentation.style.textSizePx);
@@ -963,6 +993,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       ? (ui.template.trim().length > 0 ? ui.template : null)
       : presentation.template;
     const layout = ui.dirtyFields.has('layout') ? ui.layout : presentation.style.layout;
+    const look = ui.dirtyFields.has('look') ? ui.look : presentation.style.look;
     const numberSizePx = ui.dirtyFields.has('numberSizePx')
       ? (numberSizeValue() ?? DEFAULT_NUMBER_SIZE_PX)
       : presentation.style.numberSizePx;
@@ -981,7 +1012,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     return {
       // Task 3.0 — spread the LIVE style first (the seven unmodelled fields
       // survive untouched), then override only the six this form models.
-      style: {
+      style: withLook({
         ...presentation.style,
         fontFamily,
         numberSizePx,
@@ -989,7 +1020,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
         numberColor,
         textColor,
         layout,
-      },
+      }, look),
       template,
       animation: { type: animType, target: animTarget, durationMs: animDurationMs },
     };
@@ -1677,6 +1708,49 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
   // contract as Test-animation, below): it must never call
   // controller/storage/bus, so it can never broadcast state or touch the
   // live session.
+  // T8 part 7 (board "Overlay looks"): Lower third, Centre, Corner badge,
+  // and No backdrop (how every preset before 0.5 draws). Picking one also
+  // sets its layout, typeface, colours and sizes (No backdrop: the pre-0.5
+  // ones), which can be changed after.
+  function renderLookGallery(): HTMLElement {
+    const gallery = el('div', { 'data-testid': 'setup-look-gallery', class: 'look-gallery', role: 'group', 'aria-label': 'Look' });
+    const options: Array<OverlayLook | null> = ['lowerThird', 'centre', 'cornerBadge', null];
+    for (const look of options) {
+      const key = look ?? 'plain';
+      const selected = ui.look === look;
+      const btn = el('button', {
+        'data-testid': `setup-look-${key}`,
+        type: 'button',
+        class: `look-thumb-btn${selected ? ' selected' : ''}`,
+        'aria-pressed': String(selected),
+        'data-look': key,
+      });
+      const thumb = el('span', { class: 'look-thumb', 'aria-hidden': 'true' });
+      thumb.appendChild(el('span', { class: 'look-thumb-chip' }, '37'));
+      btn.appendChild(thumb);
+      btn.appendChild(el('span', { class: 'look-thumb-caption' }, look ? LOOK_LABELS[look] : PLAIN_LOOK_LABEL));
+      btn.appendChild(el('span', { class: 'look-thumb-sub' }, look ? LOOK_CAPTIONS[look] : 'As before 0.5'));
+      btn.addEventListener('click', () => {
+        if (ui.look === look) return;
+        ui.look = look;
+        markDirty('look');
+        {
+          const t = look !== null ? LOOK_TYPE[look] : PLAIN_TYPE;
+          ui.layout = t.layout;
+          ui.fontFamily = t.fontFamily;
+          ui.numberColor = t.numberColor;
+          ui.textColor = t.textColor;
+          ui.numberSizePx = String(t.numberSizePx);
+          ui.textSizePx = String(t.textSizePx);
+          for (const f of ['layout', 'fontFamily', 'numberColor', 'textColor', 'numberSizePx', 'textSizePx'] as const) markDirty(f);
+        }
+        render();
+      });
+      gallery.appendChild(btn);
+    }
+    return gallery;
+  }
+
   function renderLayoutGallery(): HTMLElement {
     const gallery = el('div', { 'data-testid': 'setup-layout-gallery', class: 'layout-gallery' });
     for (const layout of LAYOUTS) {
@@ -1766,7 +1840,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // `transform: scale()` `fitPreviewToScale()` applies to `scaleBox`
     // stays exactly where it was, an ordinary descendant inside this new
     // wrapper.
-    const section = el('div', { 'data-testid': 'setup-preview-section', class: 'setup-preview-section' });
+    const section = el('div', { 'data-testid': 'setup-preview-section', class: 'setup-preview-section', 'data-look': ui.look ?? 'plain' });
     section.appendChild(el('div', { 'data-testid': 'setup-preview-caption', class: 'setup-preview-caption' }, 'Preview, not on air'));
 
     const wrap = el('div', { class: 'setup-preview-wrap' });
@@ -1803,7 +1877,18 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
 
     scaleInner.appendChild(previewNodes.contentRoot);
     scaleBox.appendChild(scaleInner);
-    wrap.appendChild(scaleBox);
+    if (ui.look !== null) {
+      // T8 part 7: a look's preview is a small stage (a bright one, as the
+      // board shows them), with the counter placed where the look puts it.
+      wrap.classList.add('setup-preview-has-stage');
+      const stage = el('div', { 'data-testid': 'setup-preview-stage', class: 'setup-preview-stage', 'data-look': ui.look });
+      stage.appendChild(scaleBox);
+      wrap.appendChild(stage);
+      previewStage = stage;
+    } else {
+      wrap.appendChild(scaleBox);
+      previewStage = null;
+    }
     section.appendChild(wrap);
 
     // OVERLAY-2: shown or hidden by fitPreviewToScale(), which can only
@@ -1869,7 +1954,8 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
 
   function lookSummary(): string {
     const size = numberSizeValue();
-    return `${LAYOUT_LABELS[ui.layout]}, ${ui.fontFamily}${size === null ? '' : `, ${size} px`}`;
+    const name = ui.look ? LOOK_LABELS[ui.look] : PLAIN_LOOK_LABEL;
+    return `${name}, ${ui.fontFamily}${size === null ? '' : `, ${size} px`}`;
   }
 
   function motionSummary(): string {
@@ -2139,7 +2225,12 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     body.appendChild(group('setup-group-how', 'How it counts', howChildren));
 
     // Look (folded).
-    const lookChildren: HTMLElement[] = [el('div', { class: 'form-label setup-sub' }, 'Layout'), renderLayoutGallery()];
+    const lookChildren: HTMLElement[] = [
+      el('div', { class: 'form-label setup-sub' }, 'Look'),
+      renderLookGallery(),
+      el('div', { class: 'form-label setup-sub' }, 'Layout'),
+      renderLayoutGallery(),
+    ];
     lookChildren.push(
       formRow(
         'Number size (px)',
@@ -2323,7 +2414,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       // Marked as chosen, so opening Setup over a running count does not
       // fill the fresh form from that count.
       ui.dirtyFields = new Set<SetupField>([
-        'startValue', 'finishValue', 'intervalSeconds', 'template', 'layout',
+        'startValue', 'finishValue', 'intervalSeconds', 'template', 'look', 'layout',
         'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
         'animType', 'animTarget', 'animDurationMs', 'completionKind', 'completionSeconds',
       ]);
@@ -2337,6 +2428,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       ui.mode = preset.mode;
       ui.intervalSeconds = preset.intervalSeconds;
       ui.template = preset.template ?? '';
+      ui.look = preset.style.look ?? null;
       ui.layout = preset.style.layout;
       // Task 3.0 (parked ruling) — clamped into MIN_SIZE_PX/MAX_SIZE_PX
       // immediately, rather than copied verbatim: an out-of-bounds imported
@@ -2398,7 +2490,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       // Start), just not tracked as "dirty" — that concept no longer
       // applies to this field.
       const dirtyFromPreset = new Set<SetupField>([
-        'title', 'startValue', 'finishValue', 'intervalSeconds', 'template', 'layout',
+        'title', 'startValue', 'finishValue', 'intervalSeconds', 'template', 'look', 'layout',
         'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
         'animType', 'animTarget', 'animDurationMs', 'completionKind', 'completionSeconds',
       ]);

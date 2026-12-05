@@ -1135,6 +1135,132 @@
         text-transform: none;
         letter-spacing: 0;
       }
+      /* T8 part 7: a look's preview: a 16:9 stage (bright, as on the board)
+         with the counter placed where the look puts it. */
+      .setup-root .setup-preview-wrap.setup-preview-has-stage {
+        padding: 0;
+        overflow: hidden;
+        background: none;
+      }
+      .setup-preview-stage {
+        position: relative;
+        display: flex;
+        box-sizing: border-box;
+        width: 100%;
+        /* At most 200 px tall, as the plain preview: it stays pinned. */
+        max-width: 356px;
+        margin: 0 auto;
+        aspect-ratio: 16 / 9;
+        border-radius: 10px;
+        overflow: hidden;
+        background:
+          linear-gradient(#f2f0ea, #f2f0ea) 50% 12% / 44% 38% no-repeat,
+          linear-gradient(#d8d1c3 0 68%, #9c8c78 68% 100%);
+      }
+      /* The corner badge sits top right, where the tag usually is. */
+      .setup-root .setup-preview-section[data-look='cornerBadge'] .setup-preview-caption {
+        right: auto;
+        left: 24px;
+      }
+      .setup-preview-stage[data-look='lowerThird'] {
+        justify-content: flex-start;
+        align-items: flex-end;
+      }
+      .setup-preview-stage[data-look='centre'] {
+        justify-content: center;
+        align-items: center;
+      }
+      .setup-preview-stage[data-look='cornerBadge'] {
+        justify-content: flex-end;
+        align-items: flex-start;
+      }
+      .setup-preview-stage .setup-preview-scale-box {
+        flex: none;
+      }
+      .look-gallery {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .look-thumb-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 8px;
+        border: 1px solid #34353a;
+        border-radius: 10px;
+        background: #232428;
+        color: #f1f1f3;
+        text-align: left;
+        cursor: pointer;
+        min-height: 44px;
+      }
+      .look-thumb-btn.selected {
+        border-color: #e9b949;
+        box-shadow: inset 0 0 0 1px #e9b949;
+      }
+      .look-thumb-btn:focus-visible {
+        outline: 2px solid #e9b949;
+        outline-offset: 2px;
+      }
+      .look-thumb {
+        position: relative;
+        display: flex;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        margin-bottom: 4px;
+        padding: 6%;
+        box-sizing: border-box;
+        border-radius: 6px;
+        background: linear-gradient(#d8d1c3 0 68%, #9c8c78 68% 100%);
+      }
+      .look-thumb-chip {
+        font: 600 14px/1 'Oswald', sans-serif;
+        padding: 3px 6px;
+        border-radius: 5px;
+        background: rgba(18, 17, 20, 0.86);
+        color: #e9b949;
+      }
+      .look-thumb-btn[data-look='lowerThird'] .look-thumb {
+        justify-content: flex-start;
+        align-items: flex-end;
+      }
+      .look-thumb-btn[data-look='centre'] .look-thumb {
+        justify-content: center;
+        align-items: center;
+      }
+      .look-thumb-btn[data-look='centre'] .look-thumb-chip {
+        font-size: 20px;
+        background: rgba(0, 0, 0, 0.58);
+        color: #ffffff;
+      }
+      .look-thumb-btn[data-look='cornerBadge'] .look-thumb {
+        justify-content: flex-end;
+        align-items: flex-start;
+      }
+      .look-thumb-btn[data-look='cornerBadge'] .look-thumb-chip {
+        background: #e9b949;
+        color: #1d1e21;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      }
+      .look-thumb-btn[data-look='plain'] .look-thumb {
+        justify-content: center;
+        align-items: center;
+      }
+      .look-thumb-btn[data-look='plain'] .look-thumb-chip {
+        background: none;
+        color: #ffffff;
+        font-family: 'Inter', sans-serif;
+      }
+      .look-thumb-caption {
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .look-thumb-sub {
+        font-size: 11px;
+        color: #a7a8ae;
+      }
       .setup-body {
         flex: 1;
         padding: 6px 16px 0;

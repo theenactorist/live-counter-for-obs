@@ -23,6 +23,7 @@
 // within a full-viewport container) stay a renderer-only concern applied to
 // ITS OWN outer container element — `contentRoot` here is only ever the inner
 // box that lays out number/label/ghost relative to EACH OTHER.
+import { applyLookFrame } from './overlay-looks.js';
 import type { StyleConfig, OverlayLayout, AnimationConfig } from '../engine/types.js';
 import { DEFAULT_STYLE } from './default-style.js';
 import { substituteLabel, inlineContent } from './template-content.js';
@@ -292,6 +293,9 @@ export function applyPresentation(nodes: PresentationNodes, input: ApplyPresenta
 
   applyLayoutStyle(nodes, s.layout);
   applyLayoutContent(nodes, s.layout, input.template, input.value, isOswald(s.fontFamily));
+  // T8 part 7: the look's backdrop, corners and shadow (nothing for a style
+  // without a look, which keeps its own padding and background above).
+  applyLookFrame(nodes, s);
 }
 
 /**
