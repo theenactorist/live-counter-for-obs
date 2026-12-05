@@ -121,11 +121,12 @@ function Save-Screenshot([string]$Name) {
   }
 }
 
-function Start-Obs {
+function Start-Obs([string[]]$Extra = @()) {
   $exe = Get-ObsExe
-  Note "Starting $exe $($ObsFlags -join ' ')"
+  $flags = @($ObsFlags) + @($Extra)
+  Note "Starting $exe $($flags -join ' ')"
   # OBS needs its own folder as the working folder, or it misses its locale files.
-  $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList $ObsFlags -PassThru
+  $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList $flags -PassThru
   $null = $p.Handle  # keeps the exit code readable after it exits
   return $p
 }
@@ -483,8 +484,11 @@ switch ($Step) {
       return
     }
     $before = Get-NewestLog
-    $p = Start-Obs
-    $want = @('Loaded lua script: counter-hotkeys.lua', 'Live Counter: default keys applied to 5 of 5')
+    # Remote debugging lets read-dock.mjs read the dock's own Diagnostics rows.
+    $p = Start-Obs @('--remote-debugging-port=9222')
+    # On this fresh machine the dock has no saved password, so a WebSocket
+    # client that connects and stays is the dock using live-counter-config.js.
+    $want = @('Loaded lua script: counter-hotkeys.lua', 'Live Counter: default keys applied to 5 of 5', '[WebSocketServer::onOpen] New WebSocket client has connected')
     $seen = @{}
     $logPath = ''
     $deadline = (Get-Date).AddSeconds(150)
@@ -498,9 +502,15 @@ switch ($Step) {
       }
       Start-Sleep -Seconds 3
     }
+    $dockOk = $false
+    $dockRows = ''
+    if (-not $p.HasExited) {
+      Note 'Reading the dock through remote debugging (up to 90 s, for the hotkey bridge hello)...'
+      $dockRows = (& node scripts/ci/read-dock.mjs 90 | Out-String)
+      $dockOk = ($LASTEXITCODE -eq 0)
+      Write-Host $dockRows.TrimEnd()
+    }
     $wsUp = Wait-Port 4455 5
-    # Time for the dock to load and connect before the picture.
-    if (-not $p.HasExited) { Start-Sleep -Seconds 20 }
     Show-ObsWindows $p
     Save-Screenshot 'obs-with-live-counter'
     $how = Stop-Obs $p
@@ -508,6 +518,9 @@ switch ($Step) {
     Copy-Item -LiteralPath $logPath -Destination (Join-Path $Artifacts ("obs-with-live-counter-" + (Split-Path $logPath -Leaf)))
     $null = Show-LogLines $logPath '(?i)lua|live counter|obs-websocket|browser|error|failed'
     foreach ($w in $want) { Expect ($seen.ContainsKey($w)) "the OBS log says: $w" }
+    $logText = Show-LogLines $logPath ''
+    Expect (-not $logText.Contains('code `4009`')) 'no WebSocket client was refused for a wrong password (close code 4009)'
+    Expect $dockOk 'the dock says Connected to OBS and Hotkey bridge connected'
     Expect $wsUp 'the OBS WebSocket server was listening on port 4455'
     Note "OBS closed: $how"
 
@@ -516,7 +529,10 @@ switch ($Step) {
       $iniText = Read-Text (Join-Path $Cfg 'user.ini')
       $m = [regex]::Match($iniText, '(?m)^SceneCollectionFile=(.+?)\r?$')
       Expect $m.Success 'user.ini names the current scene collection'
-      $cur = Join-Path $Cfg ("basic\scenes\" + $m.Groups[1].Value + '.json')
+      # OBS 33 on Windows writes the file name with .json here.
+      $name = $m.Groups[1].Value.Trim()
+      if (-not $name.EndsWith('.json')) { $name += '.json' }
+      $cur = Join-Path $Cfg ("basic\scenes\" + $name)
       $ours = @(Get-OurScripts $cur)
       Expect ($ours.Count -eq 1) 'the current collection still has the hotkey script once'
       $settings = Get-Value $ours[0] 'settings'
