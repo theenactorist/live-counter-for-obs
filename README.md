@@ -153,7 +153,7 @@ It removes the panel, the hotkey script from every scene collection, and the Liv
 - **OBS asks "Are you sure you want to exit?" when quitting:** that is OBS's own exit confirmation, not a Live Counter warning. Your session is already saved, so it is safe to confirm.
 - **Paste does nothing or says it is blocked:** OBS stops the dock reading the clipboard on some computers. Type the password instead.
 - **Something looks wrong (wrong numbers, stuck settings):** open the dock's **Status** tab and use **Reset everything** at the bottom. It asks you to confirm and names what it deletes (settings, presets, sessions and logs on this computer). It cannot be undone, so use it only as a last resort.
-- **Still stuck:** click **Copy details for someone helping you** on the Status tab and send the result to whoever is helping you.
+- **Still stuck:** click **Copy details for a helper** on the Status tab and send the result to whoever is helping you.
 
 ## Install by hand
 

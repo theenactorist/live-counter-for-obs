@@ -1027,7 +1027,7 @@ function setRow(handle: RowHandle, state: RowState, text: string): void {
 // T8 part 6 (board "Status"): the Status tab. A summary card (all good, or
 // "N things to check" with one plain line), each check as a row with its
 // fix, then three folds (Add the overlay to a scene, Connection settings,
-// Recent events), Copy details for someone helping you, the version and
+// Recent events), Copy details for a helper, the version and
 // Reset everything. Built once and toggled, as before; every check, fix and
 // testid the Diagnostics tab had stays.
 type StatusFoldKey = 'overlay' | 'connection' | 'events';
@@ -1325,7 +1325,7 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
 
   // --- Footer: copy details, version, reset --------------------------------
   const footer = el('div', { class: 'status-footer' });
-  const copyLogBtn = button('diag-copy-log', 'Copy details for someone helping you', { extraClass: 'status-copy' });
+  const copyLogBtn = button('diag-copy-log', 'Copy details for a helper', { extraClass: 'status-copy' });
   footer.appendChild(copyLogBtn);
   const copyConfirm = el('span', { 'data-testid': 'copy-confirm', class: 'copy-confirm' }, 'Copied!');
   copyConfirm.hidden = true;

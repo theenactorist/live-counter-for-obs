@@ -52,4 +52,4 @@ Already on 0.3.0? Run the same line. It moves your panel to the installed copy a
 
 ## Need help?
 
-Open the panel's **Status** tab. It says **All good**, or names each thing to check with its fix next to it. Still stuck? Click **Copy details for someone helping you** and send the result to whoever is helping you.
+Open the panel's **Status** tab. It says **All good**, or names each thing to check with its fix next to it. Still stuck? Click **Copy details for a helper** and send the result to whoever is helping you.

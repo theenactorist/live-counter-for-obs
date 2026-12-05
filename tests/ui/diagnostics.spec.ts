@@ -2319,7 +2319,7 @@ test.describe('Status tab (T8 part 6)', () => {
       await expect(page.getByTestId('settings-port')).toBeVisible();
       await expect(page.getByTestId('diag-log')).toBeHidden();
       // Copy details and Reset everything stay out of the folds.
-      await expect(page.getByTestId('diag-copy-log')).toHaveText('Copy details for someone helping you');
+      await expect(page.getByTestId('diag-copy-log')).toHaveText('Copy details for a helper');
       await expect(page.getByTestId('diag-reset-all')).toBeVisible();
     } finally {
       await mock.close();
