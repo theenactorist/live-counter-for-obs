@@ -50,6 +50,7 @@
 import type { OnAirConfirm } from '../on-air-confirm.js';
 import type { Preset, StyleConfig, AnimationConfig, CompletionConfig, Mode, OverlayLayout, OverlayLook, Session } from '../../engine/types.js';
 import { LOOK_LABELS, LOOK_CAPTIONS, LOOK_TYPE, PLAIN_TYPE, DEFAULT_LOOK, PLAIN_LOOK_LABEL, lookPlacement } from '../../shared/overlay-looks.js';
+import { colourName, sizeWord } from '../../shared/colour-name.js';
 import { SPEED_LEVELS, isValidCountValue, isPreset, PRESET_SCHEMA_VERSION, MAX_VALUE } from '../../engine/types.js';
 import { applyCommand, type SessionConfig } from '../../engine/counter.js';
 import type { SessionController, ControllerState } from '../controller.js';
@@ -71,6 +72,12 @@ const ANIMATION_TARGETS = ['number', 'text', 'both'] as const;
 const ANIMATION_TYPE_LABELS: Record<(typeof ANIMATION_TYPES)[number], string> = {
   none: 'None',
   pop: 'Scale / Pop',
+  fade: 'Fade',
+  slideUp: 'Slide up',
+  flip: 'Flip',
+};
+const MOTION_WORDS: Record<Exclude<(typeof ANIMATION_TYPES)[number], 'none'>, string> = {
+  pop: 'Pop',
   fade: 'Fade',
   slideUp: 'Slide up',
   flip: 'Flip',
@@ -357,7 +364,9 @@ function defaultUiState(): SetupUiState {
     textSizePx: String(LOOK_TYPE[DEFAULT_LOOK].textSizePx),
     textColor: LOOK_TYPE[DEFAULT_LOOK].textColor,
     fontFamily: LOOK_TYPE[DEFAULT_LOOK].fontFamily,
-    animType: 'none',
+    // T8 V4: new presets pop on each count, as drawn. Loading a preset or a
+    // running count keeps its own animation.
+    animType: 'pop',
     animTarget: 'number',
     animDurationMs: 300,
     completionKind: 'hold',
@@ -1952,16 +1961,20 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     return set;
   }
 
+  // T8 V4: plain words, as drawn: the look, the number's colour name and a
+  // size word against the look's own default ("Lower third, gold, medium").
   function lookSummary(): string {
     const size = numberSizeValue();
     const name = ui.look ? LOOK_LABELS[ui.look] : PLAIN_LOOK_LABEL;
-    return `${name}, ${ui.fontFamily}${size === null ? '' : `, ${size} px`}`;
+    const base = ui.look ? LOOK_TYPE[ui.look].numberSizePx : PLAIN_TYPE.numberSizePx;
+    return `${name}, ${colourName(ui.numberColor)}${size === null ? '' : `, ${sizeWord(size, base)}`}`;
   }
 
+  // T8 V4: "Pop on each count", as drawn.
   function motionSummary(): string {
     if (ui.animType === 'none') return 'No animation';
-    const what = ui.animTarget === 'number' ? 'the number' : ui.animTarget === 'text' ? 'the words' : 'words and number';
-    return `${ANIMATION_TYPE_LABELS[ui.animType]} on ${what}`;
+    const what = ui.animTarget === 'number' ? '' : ui.animTarget === 'text' ? ', the words only' : ', words and number';
+    return `${MOTION_WORDS[ui.animType]} on each count${what}`;
   }
 
   function completionSummary(): string {
@@ -2151,7 +2164,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
         el(
           'div',
           { 'data-testid': 'setup-template-token-hint', class: 'field-hint' },
-          'This label contains {count}, which sets where the number goes.',
+          '{count} is where the number goes.',
         ),
       );
     } else {

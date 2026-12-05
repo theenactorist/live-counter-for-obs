@@ -99,6 +99,26 @@ const BANNER_POLL_MS = 1000;
 // banner-ws never visibly disagree about when a connection attempt has gone
 // on "too long".
 const CONNECT_GRACE_MS = CONNECTION_GRACE_MS;
+
+const LAST_PRESET_KEY = 'lc.lastPreset.v1';
+
+function readLastPresetId(): string | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_PRESET_KEY);
+    const id: unknown = raw === null ? null : JSON.parse(raw);
+    return typeof id === 'string' && id !== '' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastPresetId(id: string): void {
+  try {
+    window.localStorage.setItem(LAST_PRESET_KEY, JSON.stringify(id));
+  } catch {
+    // A full or blocked store only costs the LAST USED label after a reload.
+  }
+}
 const CONNECT_UNREACHABLE_TEXT = 'OBS WebSocket server is off. Tools → WebSocket Server Settings → Enable, then Retry.';
 const CONNECT_AUTH_FAILED_TEXT = "That password wasn't accepted. Copy it from Show Connect Info.";
 const CONNECT_CONNECTING_TEXT = 'Connecting…';
@@ -297,7 +317,7 @@ export function mountLiveView(
   // count-only check. Set by every full render() and by the in-place patch.
   let lastRendered: ControllerState | null = null;
   // T8 part 8: whether the last full render drew the count as not connected
-  // (the Counting still works card, no key hint). The poll repaints only the
+  // (the not-connected card, no key hint). The poll repaints only the
   // bar, so it redraws in full once when this goes stale.
   let renderedOffline = false;
 
@@ -415,7 +435,10 @@ export function mountLiveView(
     const sessionIdentityChanged = state.sessionEpoch !== lastSeenSessionEpoch;
     const sessionEnded = sessionWasActive && !sessionIsActiveNow;
     if (sessionIdentityChanged || sessionEnded) resetSafetyState();
-    if (state.session?.presetId) lastPresetId = state.session.presetId;
+    if (state.session?.presetId && state.session.presetId !== lastPresetId) {
+      lastPresetId = state.session.presetId;
+      saveLastPresetId(lastPresetId);
+    }
     if (sessionEnded) loadIdlePresets();
     lastSeenSessionEpoch = state.sessionEpoch;
     sessionWasActive = sessionIsActiveNow;
@@ -521,7 +544,10 @@ export function mountLiveView(
   // load on mount, whenever a count ends, and whenever the Live tab opens.
   let idlePresets: Preset[] | null = null;
   let idlePresetsLoading = false;
-  let lastPresetId: string | null = controller.getState().session?.presetId ?? null;
+  // T8 V3 (Q8): the last preset started is remembered on this computer
+  // (`lc.lastPreset.v1`, a JSON string id; Reset everything clears it with
+  // every lc.* key), so the card can say LAST USED after a reload too.
+  let lastPresetId: string | null = controller.getState().session?.presetId ?? readLastPresetId();
   function loadIdlePresets(): void {
     if (opts.loadPresets === undefined || idlePresetsLoading) return;
     idlePresetsLoading = true;
@@ -557,12 +583,12 @@ export function mountLiveView(
     wrap.appendChild(el('h2', { class: 'live-idle-title' }, 'Start a count'));
     const list = idlePresets ?? [];
     if (list.length > 0) {
-      // Last used: the preset this panel last ran, else the most recently
-      // saved one (there is no stored "last used" yet; T8 Q).
+      // The last preset started (V3), else the most recently saved one with
+      // no label above its name (never MOST RECENT).
       const known = lastPresetId === null ? undefined : list.find((p) => p.id === lastPresetId);
       const first = known ?? [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
       const big = button('live-start-last', '', { extraClass: 'live-start-last' });
-      big.appendChild(el('span', { class: 'live-start-kicker' }, known ? 'LAST USED' : 'MOST RECENT'));
+      if (known) big.appendChild(el('span', { class: 'live-start-kicker' }, 'LAST USED'));
       big.appendChild(el('span', { class: 'live-start-name' }, `Start ${first.title}`));
       big.appendChild(el('span', { class: 'live-start-detail' }, presetSummary(first)));
       big.addEventListener('click', () => startFromIdle(first));
@@ -611,91 +637,103 @@ export function mountLiveView(
       // click is about to do, and neither can promise an addition when an
       // overlay already exists.
       const state = addOverlayButtonState(client);
-      wrap.appendChild(el('span', { class: 'live-section-label' }, 'OVERLAY'));
-      const btn = button('live-add-overlay', state.label, { disabled: state.disabled });
-      btn.addEventListener('click', () => {
-        addOverlayUi.confirmText = null;
-        addOverlayUi.errorText = null;
-        if (state.intent === null) return;
-        if (state.intent === 'fix') {
-          // Ruling A item 3: reconfiguring a source the operator already owns
-          // is announced in full before anything is sent.
-          addOverlayUi.fixConfirmOpen = true;
-          render();
-          return;
-        }
-        startAddOverlay(state.intent);
-      });
-      wrap.appendChild(btn);
-
-      if (state.note !== null) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-note', class: 'diag-note' }, state.note));
-      }
-      // T2: mirrors Diagnostics' `add-overlay-old-copy` slot, from the same
-      // shared state, with the Fix button above as the way out.
-      if (state.oldCopy) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-old-copy', class: 'diag-note diag-note-warn' }, OVERLAY_OLD_COPY_TEXT));
-      }
-      // Task 3.4 (AC 29/30) — mirrors Diagnostics' own three note slots
-      // (settings-issues/eye-off/multi-source), driven by the SAME shared
-      // `addOverlayButtonState` this whole block already reads `state` from,
-      // so the two views can never disagree about what they show.
-      if (state.settingsIssues.length > 0) {
-        wrap.appendChild(
-          el(
-            'div',
-            { 'data-testid': 'live-add-overlay-settings-issues', class: 'diag-note diag-note-warn' },
-            state.settingsIssues.join('; '),
-          ),
-        );
-      }
-      if (state.eyeOff) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-eye-off', class: 'diag-note diag-note-warn' }, OVERLAY_EYE_OFF_TEXT));
-      }
-      if (state.multiSourceWarning !== null) {
-        wrap.appendChild(
-          el('div', { 'data-testid': 'live-add-overlay-multi-source', class: 'diag-note diag-note-warn' }, state.multiSourceWarning),
-        );
-      }
-      if (state.retry) {
-        if (state.retryMessage !== null) {
-          wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, state.retryMessage));
-        }
-        const retry = button('live-add-overlay-retry', 'Check again');
-        retry.addEventListener('click', () => {
-          void refreshOverlayScan(client);
-        });
-        wrap.appendChild(retry);
-      }
-
-      if (addOverlayUi.fixConfirmOpen && state.intent === 'fix') {
-        const scan = getOverlayScan(client);
-        const box = el('div', { 'data-testid': 'live-add-overlay-fix-confirm', class: 'confirm-box' });
-        box.appendChild(el('span', {}, scan ? fixOverlayConfirmText(scan, currentAddOverlayPort()) : ''));
-        const apply = button('live-add-overlay-fix-apply', 'Apply');
-        apply.addEventListener('click', () => {
-          addOverlayUi.fixConfirmOpen = false;
-          startAddOverlay('fix');
-        });
-        const cancel = button('live-add-overlay-fix-cancel', 'Cancel');
-        cancel.addEventListener('click', () => {
-          addOverlayUi.fixConfirmOpen = false;
-          render();
-        });
-        box.append(apply, cancel);
-        wrap.appendChild(box);
-      }
-
-      if (addOverlayUi.confirmText !== null) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-confirm', class: 'copy-confirm' }, addOverlayUi.confirmText));
-      }
-      if (addOverlayUi.errorText !== null && !state.retry) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, addOverlayUi.errorText));
-      }
+      // T8 V3 (Q7): the block shows only when the overlay is missing or has a
+      // problem, or while a Fix the operator started here is open or just
+      // reported back. A healthy overlay needs nothing here; Fix the overlay
+      // stays available in Status at all times.
+      const missing = state.intent === 'create' || state.intent === 'attach';
+      const problem =
+        state.oldCopy || state.settingsIssues.length > 0 || state.eyeOff || state.multiSourceWarning !== null || state.retry;
+      const feedback = addOverlayUi.fixConfirmOpen || addOverlayUi.confirmText !== null || addOverlayUi.errorText !== null;
+      if (missing || problem || feedback) renderIdleOverlayBlock(wrap, client, state);
     }
 
     wrap.appendChild(el('p', { class: 'live-idle-foot' }, 'If viewers can see the overlay, Live Counter asks before it starts.'));
     return wrap;
+  }
+
+  function renderIdleOverlayBlock(wrap: HTMLElement, client: ObsWsClient, state: ReturnType<typeof addOverlayButtonState>): void {
+    wrap.appendChild(el('span', { class: 'live-section-label' }, 'OVERLAY'));
+    const btn = button('live-add-overlay', state.label, { disabled: state.disabled });
+    btn.addEventListener('click', () => {
+      addOverlayUi.confirmText = null;
+      addOverlayUi.errorText = null;
+      if (state.intent === null) return;
+      if (state.intent === 'fix') {
+        // Ruling A item 3: reconfiguring a source the operator already owns
+        // is announced in full before anything is sent.
+        addOverlayUi.fixConfirmOpen = true;
+        render();
+        return;
+      }
+      startAddOverlay(state.intent);
+    });
+    wrap.appendChild(btn);
+
+    if (state.note !== null) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-note', class: 'diag-note' }, state.note));
+    }
+    // T2: mirrors Diagnostics' `add-overlay-old-copy` slot, from the same
+    // shared state, with the Fix button above as the way out.
+    if (state.oldCopy) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-old-copy', class: 'diag-note diag-note-warn' }, OVERLAY_OLD_COPY_TEXT));
+    }
+    // Task 3.4 (AC 29/30) — mirrors Diagnostics' own three note slots
+    // (settings-issues/eye-off/multi-source), driven by the SAME shared
+    // `addOverlayButtonState` this whole block already reads `state` from,
+    // so the two views can never disagree about what they show.
+    if (state.settingsIssues.length > 0) {
+      wrap.appendChild(
+        el(
+          'div',
+          { 'data-testid': 'live-add-overlay-settings-issues', class: 'diag-note diag-note-warn' },
+          state.settingsIssues.join('; '),
+        ),
+      );
+    }
+    if (state.eyeOff) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-eye-off', class: 'diag-note diag-note-warn' }, OVERLAY_EYE_OFF_TEXT));
+    }
+    if (state.multiSourceWarning !== null) {
+      wrap.appendChild(
+        el('div', { 'data-testid': 'live-add-overlay-multi-source', class: 'diag-note diag-note-warn' }, state.multiSourceWarning),
+      );
+    }
+    if (state.retry) {
+      if (state.retryMessage !== null) {
+        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, state.retryMessage));
+      }
+      const retry = button('live-add-overlay-retry', 'Check again');
+      retry.addEventListener('click', () => {
+        void refreshOverlayScan(client);
+      });
+      wrap.appendChild(retry);
+    }
+
+    if (addOverlayUi.fixConfirmOpen && state.intent === 'fix') {
+      const scan = getOverlayScan(client);
+      const box = el('div', { 'data-testid': 'live-add-overlay-fix-confirm', class: 'confirm-box' });
+      box.appendChild(el('span', {}, scan ? fixOverlayConfirmText(scan, currentAddOverlayPort()) : ''));
+      const apply = button('live-add-overlay-fix-apply', 'Apply');
+      apply.addEventListener('click', () => {
+        addOverlayUi.fixConfirmOpen = false;
+        startAddOverlay('fix');
+      });
+      const cancel = button('live-add-overlay-fix-cancel', 'Cancel');
+      cancel.addEventListener('click', () => {
+        addOverlayUi.fixConfirmOpen = false;
+        render();
+      });
+      box.append(apply, cancel);
+      wrap.appendChild(box);
+    }
+
+    if (addOverlayUi.confirmText !== null) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-confirm', class: 'copy-confirm' }, addOverlayUi.confirmText));
+    }
+    if (addOverlayUi.errorText !== null && !state.retry) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, addOverlayUi.errorText));
+    }
   }
 
   /** The port the overlay URL is written with (T2: the Fix confirm names that same URL). */
@@ -1072,9 +1110,17 @@ export function mountLiveView(
 
   // T8: the jump sheet's preview line. Kept under its old testid; the
   // sheet itself also names the change in plain words when on air.
-  function jumpPreviewText(session: Session): string {
+  // T8 V2: the one line under the Jump field. On air, red: what viewers
+  // will see. Off air, grey: what the count does. Nothing until the number
+  // is one the sheet can jump to.
+  function jumpLine(session: Session, lo: number, hi: number): { onAir: boolean; text: string } | null {
     const parsed = parseJumpValue(ui.jumpValue);
-    return `${session.currentValue} → ${parsed !== null ? String(parsed) : '–'}`;
+    if (parsed === null || parsed < lo || parsed > hi) return null;
+    const from = formatValue(session.currentValue);
+    const to = formatValue(parsed);
+    return viewersCanSeeNow()
+      ? { onAir: true, text: `On air: viewers will see ${from} change to ${to}.` }
+      : { onAir: false, text: `The count goes from ${from} to ${to}.` };
   }
 
   // T8: what the count is for, from the preset's words without {count}
@@ -1188,10 +1234,10 @@ export function mountLiveView(
   // see the T8 report).
   function renderOfflineCard(): HTMLElement {
     const card = el('div', { 'data-testid': 'live-offline-card', class: 'live-card' });
-    card.appendChild(el('span', { class: 'live-card-title' }, 'Counting still works.'));
-    card.appendChild(
-      el('span', { class: 'live-card-text' }, 'The overlay still gets each count. The ON AIR light comes back when OBS is connected again.'),
-    );
+    // T8 V1: the keys travel over the OBS connection, so the card says the
+    // buttons work and the keys come back with OBS (no key hint meanwhile).
+    card.appendChild(el('span', { class: 'live-card-title' }, 'Counting still works with these buttons.'));
+    card.appendChild(el('span', { class: 'live-card-text' }, 'Your keys and the ON AIR light come back when OBS is connected again.'));
     return card;
   }
 
@@ -1338,8 +1384,8 @@ export function mountLiveView(
     return foot;
   }
 
-  // T8: Start again (the old Reset, back to the start value). On the
-  // finished board's footer, and inside the jump sheet the rest of the time.
+  // T8: Start again (the old Reset, back to the start value), on the
+  // finished board's footer only (V2).
   function renderStartAgainButton(extraClass = 'live-link'): HTMLButtonElement {
     const reset = button('btn-reset', 'Start again', { extraClass });
     reset.addEventListener('click', () => {
@@ -1384,7 +1430,7 @@ export function mountLiveView(
       render();
     });
     layer.appendChild(backdrop);
-    const box = el('div', { class: 'sheet jump-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'jump-title' });
+    const box = el('div', { class: 'sheet sheet-jump', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'jump-title' });
     box.appendChild(el('h2', { id: 'jump-title', class: 'sheet-title' }, 'Jump to a number'));
 
     const field = el('div', { class: 'sheet-field' });
@@ -1414,11 +1460,12 @@ export function mountLiveView(
     if (ui.jumpValue.length > 0 && !valid) {
       box.appendChild(el('div', { 'data-testid': 'jump-error', class: 'jump-error' }, `Enter a whole number between ${lo} and ${hi}`));
     }
-    const preview = el('div', { 'data-testid': 'jump-preview', class: 'sheet-preview' }, jumpPreviewText(session));
-    box.appendChild(preview);
-    if (valid && viewersCanSeeNow()) {
+    const line = jumpLine(session, lo, hi);
+    if (line !== null) {
       box.appendChild(
-        el('div', { 'data-testid': 'jump-on-air', class: 'sheet-warn' }, `On air: viewers will see ${session.currentValue} change to ${parsed}.`),
+        line.onAir
+          ? el('div', { 'data-testid': 'jump-on-air', class: 'sheet-warn' }, line.text)
+          : el('div', { 'data-testid': 'jump-preview', class: 'sheet-preview' }, line.text),
       );
     }
 
@@ -1439,7 +1486,8 @@ export function mountLiveView(
     });
     actions.append(cancel, apply);
     box.appendChild(actions);
-    box.appendChild(renderStartAgainButton('live-link sheet-start-again'));
+    // T8 V2: no Start again here. It stays on the finished screen; mid-count,
+    // jumping to the start number does the same.
     layer.appendChild(box);
     return layer;
   }
@@ -1547,8 +1595,9 @@ export function mountLiveView(
     if (minus) minus.disabled = session.currentValue === lo;
     const fill = find('live-progress-fill');
     if (fill) fill.style.width = `${progressFillPct(session)}%`;
-    const preview = find('jump-preview');
-    if (preview) preview.textContent = jumpPreviewText(session);
+    const line = find('jump-preview') ?? find('jump-on-air');
+    const next = line ? jumpLine(session, lo, hi) : null;
+    if (line && next !== null) line.textContent = next.text;
     return true;
   }
 
@@ -1638,7 +1687,9 @@ export function mountLiveView(
   // Diagnostics tab activation, and around an action.
   const unsubOverlayScanLive = onOverlayScanChange(() => {
     if (destroyed) return;
-    if (container.querySelector('[data-testid="live-add-overlay"]')) render();
+    // T8 V3: the overlay block may be hidden (healthy overlay), so redraw
+    // whenever the before-a-count screen is up, not only when the button is.
+    if (container.querySelector('[data-testid="live-empty"]')) render();
   });
 
   if (client) void refreshOverlayScan(client);

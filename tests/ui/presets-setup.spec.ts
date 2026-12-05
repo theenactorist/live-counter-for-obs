@@ -1803,7 +1803,7 @@ test.describe('dock Setup + Presets views', () => {
       await page.getByTestId('setup-template').fill('Round {count} of 20');
       await expect(page.getByTestId('setup-template-error')).toHaveCount(0);
       await expect(page.getByTestId('setup-template-token-hint')).toBeVisible();
-      await expect(page.getByTestId('setup-template-token-hint')).toContainText('sets where the number goes');
+      await expect(page.getByTestId('setup-template-token-hint')).toContainText('{count} is where the number goes.');
       await expect(page.getByTestId('setup-save')).toBeEnabled();
       await expect(page.getByTestId('setup-start-session')).toBeEnabled();
 
@@ -5084,10 +5084,12 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('setup-number-size')).toBeHidden();
         await expect(page.getByTestId('setup-fold-look')).toContainText('Look');
         await expect(page.getByTestId('setup-fold-motion')).toContainText('Motion');
+        // T8 V4: a new preset pops on each count, as drawn.
+        await expect(page.getByTestId('setup-fold-motion')).toContainText('Pop on each count');
         await expect(page.getByTestId('setup-fold-end')).toContainText('Stay on screen');
         await page.getByTestId('setup-fold-look').click();
         await expect(page.getByTestId('setup-number-size')).toBeVisible();
-        await expect(page.getByTestId('setup-fold-look')).toContainText('Lower third, Oswald, 112 px');
+        await expect(page.getByTestId('setup-fold-look')).toContainText('Lower third, gold, medium');
         await page.reload();
         await page.getByTestId('tab-setup').click();
         await expect(page.getByTestId('setup-number-size')).toBeVisible();
@@ -5130,7 +5132,7 @@ test.describe('dock Setup + Presets views', () => {
         await expect(page.getByTestId('setup-look-centre')).toHaveAttribute('aria-pressed', 'true');
         await expect(page.getByTestId('setup-look-lowerThird')).toHaveAttribute('aria-pressed', 'false');
         await expect(page.getByTestId('setup-layout-textAbove')).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.getByTestId('setup-fold-look')).toContainText('Centre, Oswald, 240 px');
+        await expect(page.getByTestId('setup-fold-look')).toContainText('Centre, white, medium');
 
         await page.getByTestId('setup-look-cornerBadge').click();
         await expect(page.getByTestId('setup-number-size')).toHaveValue('96');
@@ -5139,7 +5141,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-look-plain').click();
         await expect(page.getByTestId('setup-preview-stage')).toHaveCount(0);
         await expect(page.getByTestId('setup-font')).toHaveValue('Inter');
-        await expect(page.getByTestId('setup-fold-look')).toContainText('No backdrop, Inter, 96 px');
+        await expect(page.getByTestId('setup-fold-look')).toContainText('No backdrop, white, medium');
       } finally {
         await mock.close();
       }

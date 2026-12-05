@@ -1172,20 +1172,14 @@ test.describe('Diagnostics view', () => {
       // clickable while Diagnostics' own call was still in flight.
       await expect(mirrorBtn).toBeDisabled();
 
-      // Clicking it anyway waits for it to become actionable again (i.e.
-      // once the shared call resolves) rather than firing a second,
-      // concurrent request — proving the fix holds even when an operator
-      // clicks exactly the reported sequence, not just that the UI LOOKS
-      // disabled for an instant. Gate fix wave: by the time it IS actionable
-      // the shared scan has relabelled it to the Fix path, so this click
-      // opens the confirmation rather than mutating anything — a strictly
-      // stronger outcome than before for the same operator sequence.
-      await expect(mirrorBtn).toHaveText('Fix the overlay', { timeout: 5000 });
-      await mirrorBtn.click({ timeout: 5000 });
-      await expect(page.getByTestId('live-add-overlay-fix-confirm')).toBeVisible({ timeout: 5000 });
+      // T8 V3: once the shared call resolves the overlay is in the scene and
+      // healthy, so the Live block goes away (Fix stays in Status) rather
+      // than offering a second request.
+      await expect(mirrorBtn).toHaveCount(0, { timeout: 5000 });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
 
-      // Exactly one CreateInput ever, from Diagnostics' original click, and
-      // the Live click that followed sent nothing at all on its own.
+      // Exactly one CreateInput ever, from Diagnostics' original click.
       expect(mock.requestLog.filter((t) => t === 'CreateInput')).toHaveLength(1);
       expect(mock.requestLog.filter((t) => t === 'SetInputSettings')).toHaveLength(0);
     } finally {
@@ -2041,8 +2035,10 @@ test.describe('overlay address check (T2)', () => {
       await expect(page.getByTestId('add-overlay-old-copy')).toBeHidden();
       expect(String(mock.inputs.get('Live Counter Overlay')?.inputSettings.url)).toBe(newAddress);
 
+      // T8 V3: fixed and healthy, so Live shows no overlay block at all.
       await page.getByTestId('tab-live').click();
-      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix the overlay');
+      await expect(page.getByTestId('live-empty')).toBeVisible();
+      await expect(page.getByTestId('live-add-overlay')).toHaveCount(0);
       await expect(page.getByTestId('live-add-overlay-old-copy')).toHaveCount(0);
     } finally {
       await mock.close();
@@ -2061,11 +2057,14 @@ test.describe('overlay address check (T2)', () => {
     });
     try {
       await openDock(page, { port: mock.port, devhook: false });
-      await expect(page.getByTestId('live-add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
-      await expect(page.getByTestId('live-add-overlay-old-copy')).toHaveCount(0);
       await page.getByTestId('tab-diagnostics').click();
-      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay');
+      await expect(page.getByTestId('add-overlay')).toHaveText('Fix the overlay', { timeout: 5000 });
       await expect(page.getByTestId('add-overlay-old-copy')).toBeHidden();
+      // T8 V3: a healthy overlay needs nothing on Live (Fix stays in Status).
+      await page.getByTestId('tab-live').click();
+      await expect(page.getByTestId('live-empty')).toBeVisible();
+      await expect(page.getByTestId('live-add-overlay')).toHaveCount(0);
+      await expect(page.getByTestId('live-add-overlay-old-copy')).toHaveCount(0);
     } finally {
       await mock.close();
     }
@@ -2168,7 +2167,19 @@ test.describe('Status tab (T8 part 6)', () => {
       await expect(page.getByTestId('diag-row-ws')).toHaveText('Connected to OBS');
       await expect(page.getByTestId('diag-row-storage')).toHaveText('Count saved on this computer');
       await expect(page.getByTestId('status-overlay-fix')).toBeHidden();
-      await expect(page.getByTestId('status-fold-overlay-summary')).toContainText('In Scene');
+      // T8 V5: the fold rows show only their chevron; the transport line
+      // lives inside Connection settings; Reset everything is red text.
+      await expect(page.getByTestId('status-fold-overlay-summary')).toHaveText('Add the overlay to a scene');
+      await expect(page.getByTestId('status-fold-connection-summary')).toHaveText('Connection settings');
+      await expect(page.getByTestId('status-fold-events-summary')).toHaveText('Recent events');
+      await expect(page.getByTestId('diagnostics-checklist').getByTestId('diag-row-transport')).toHaveCount(0);
+      await expect(page.getByTestId('status-fold-connection').getByTestId('diag-row-transport')).toContainText(
+        'The panel reaches the overlay directly and through OBS.',
+        { timeout: 5000 },
+      );
+      await expect(page.getByTestId('diagnostics-checklist').getByTestId('diag-row-overlay')).toHaveText('The overlay is connected');
+      await expect(page.getByTestId('diag-reset-all')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(page.getByTestId('diag-reset-all')).toHaveCSS('color', 'rgb(240, 138, 141)');
     } finally {
       await mock.close();
     }
@@ -2193,6 +2204,7 @@ test.describe('Status tab (T8 part 6)', () => {
       await expect(page.getByTestId('status-overlay-missing')).toHaveText('The overlay isn’t in this scene yet.', { timeout: 5000 });
       const fix = page.getByTestId('status-overlay-fix');
       await expect(fix).toHaveText('Add overlay to my scene');
+      await expect(fix).toHaveCSS('background-color', 'rgb(233, 185, 73)'); // gold (T8 V5)
       await expect(page.getByTestId('status-summary-title')).toHaveText('1 thing to check');
       await fix.click();
       await expect(page.getByTestId('add-overlay-confirm')).toContainText('Overlay added to Scene');
@@ -2245,6 +2257,48 @@ test.describe('Status tab (T8 part 6)', () => {
     }
   });
 
+  // T8 V5 (Q11): while OBS has not answered yet the card says Checking, so
+  // a normal start never shows "N things to check" on its way to All good.
+  test('connecting never flashes "things to check": Checking, then All good', async ({ page, context }) => {
+    await context.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { __t8Titles: string[] }).__t8Titles = seen;
+      new MutationObserver(() => {
+        const t = document.querySelector('[data-testid="status-summary-title"]')?.textContent ?? '';
+        if (t !== '' && seen[seen.length - 1] !== t) seen.push(t);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    const mock = await startMockObs({ inputs: [goodOverlay] });
+    try {
+      await openDock(page, { port: mock.port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('status-summary-title')).toHaveText('All good', { timeout: 8000 });
+      const titles = await page.evaluate(() => (window as unknown as { __t8Titles: string[] }).__t8Titles);
+      expect(titles.filter((t) => /to check/.test(t))).toEqual([]);
+      expect(titles).toContain('All good');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  // T8 V5 (Q10): not connected, Connection settings says so and opens.
+  test('not connected: Connection settings says Not connected and opens by itself', async ({ browser }) => {
+    const context = await browser.newContext(); // folds closed
+    const page = await context.newPage();
+    const mock = await startMockObs();
+    const port = mock.port;
+    await mock.close();
+    try {
+      await openDock(page, { port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await expect(page.getByTestId('status-fold-connection-summary')).toHaveText(/Not connected/, { timeout: 8000 });
+      await expect(page.getByTestId('settings-port')).toBeVisible();
+      await expect(page.getByTestId('diag-log')).toBeHidden();
+    } finally {
+      await context.close();
+    }
+  });
+
   test('the folds start closed, say what they hold, and stay as left', async ({ browser }) => {
     // A context without the open-folds seed.
     const context = await browser.newContext();
@@ -2255,8 +2309,9 @@ test.describe('Status tab (T8 part 6)', () => {
       await page.getByTestId('tab-diagnostics').click();
       await expect(page.getByTestId('settings-port')).toBeHidden();
       await expect(page.getByTestId('diag-log')).toBeHidden();
-      await expect(page.getByTestId('status-fold-connection-summary')).toContainText(`Port ${mock.port}`);
-      await expect(page.getByTestId('status-fold-overlay-summary')).toContainText('In Scene', { timeout: 5000 });
+      await expect(page.getByTestId('status-summary-title')).toHaveText('All good', { timeout: 5000 });
+      await expect(page.getByTestId('status-fold-connection-summary')).toHaveText('Connection settings');
+      await expect(page.getByTestId('status-fold-overlay-summary')).toHaveText('Add the overlay to a scene');
       await page.getByTestId('status-fold-connection-summary').click();
       await expect(page.getByTestId('settings-port')).toBeVisible();
       await page.reload();

@@ -33,6 +33,7 @@ import { VERSION } from '../shared/version.js';
 import { CLIPBOARD_BLOCKED_TEXT, pasteIntoField } from './clipboard-keys.js';
 import { el, button, parsePort, DEFAULT_WS_PORT } from './views/dom.js';
 import { connectionSourceLine } from './installer-config.js';
+import { CONNECTION_GRACE_MS } from './connection-grace.js';
 
 export interface DiagnosticsViewHandle {
   destroy(): void;
@@ -1056,6 +1057,11 @@ function saveStatusFolds(open: Set<StatusFoldKey>): void {
 // whole truth, then the OBS connection, the overlay, the keys, the link.
 export const STATUS_ALL_GOOD_TITLE = 'All good';
 export const STATUS_ALL_GOOD_LINE = 'Counting, the overlay and the keys are ready.';
+// T8 V5 (Q11): until OBS first answers (or the grace period runs out), the
+// card says this rather than flash "2 things to check" while connecting.
+export const STATUS_CHECKING_TITLE = 'Checking';
+export const STATUS_CHECKING_LINE = 'Waiting for OBS to answer.';
+export const STATUS_CONN_NOT_CONNECTED = 'Not connected';
 const STATUS_LINE_STORAGE = 'Counting works, but this computer may not keep it after OBS closes.';
 const STATUS_LINE_WS = 'Counting works. Connect to OBS for the keys and LIVE.';
 const STATUS_LINE_OVERLAY = 'Counting works. Fix the overlay before you go live.';
@@ -1130,7 +1136,9 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   const rowOverlay = buildRow('diag-row-overlay', 'Overlay');
   const rowTransport = buildRow('diag-row-transport', 'Transport');
   const checklist = el('ul', { 'data-testid': 'diagnostics-checklist', class: 'diag-checklist status-checks' });
-  checklist.append(rowWs.row, rowHotkeys.row, rowStorage.row, rowOverlay.row, rowTransport.row);
+  // T8 V5: the transport row lives inside Connection settings (below);
+  // "The overlay is connected" stays in this list.
+  checklist.append(rowWs.row, rowHotkeys.row, rowStorage.row, rowOverlay.row);
 
   // The overlay's own problems, each a row of its own: they can be true at
   // the same time (Task 3.4), so each keeps its own testid. The one fix
@@ -1207,6 +1215,9 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
 
   // --- Fold: Connection settings -----------------------------------------
   const connFold = fold('connection', 'Connection settings');
+  const connChecks = el('ul', { class: 'diag-checklist status-checks status-conn-checks' });
+  connChecks.appendChild(rowTransport.row);
+  connFold.body.appendChild(connChecks);
   const settingsRow = el('div', { class: 'settings-row' });
   const portLabel = el('label', {});
   portLabel.append('Port ');
@@ -1359,15 +1370,6 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   // message (as opposed to an action's error).
   let scanErrorShown = false;
 
-  function overlayFoldValue(state: AddOverlayButtonState): string {
-    const scan = getOverlayScan(opts.client);
-    if (opts.client.state !== 'identified') return 'Needs the OBS connection';
-    if (scan === null || isOverlayScanInFlight()) return 'Checking…';
-    if (scan.status === 'unknown') return 'Couldn’t check';
-    if (scan.status === 'none') return 'Not added yet';
-    if (scan.status === 'other-scene') return 'In another scene';
-    return state.settingsIssues.length > 0 || state.oldCopy ? `In ${scan.sceneName}, needs fixing` : `In ${scan.sceneName}`;
-  }
 
   function updateAddOverlayUi(): void {
     const state = addOverlayButtonState(opts.client);
@@ -1414,7 +1416,7 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     } else {
       rowFixBtn.hidden = true;
     }
-    overlayFold.value.textContent = overlayFoldValue(state);
+    // T8 V5: the fold rows show only their chevron (no cut-off summaries).
   }
 
   const unsubAddOverlayBusy = onAddOverlayBusyChange(() => {
@@ -1590,7 +1592,6 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     const port = parsePort(settingsPortRaw);
     if (port === null) return; // keep the last valid preview displayed
     overlayUrlInput.value = overlayUrlFor(port, settingsPassword);
-    connFold.value.textContent = `Port ${port}`;
   }
 
   // Review fix (Minor 5): a selection the operator made inside the log must
@@ -1609,7 +1610,6 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     for (const line of lines) {
       logEl.appendChild(el('div', { class: 'diag-log-line' }, line));
     }
-    eventsFold.value.textContent = lines.length === 0 ? 'None yet' : `${lines.length} ${lines.length === 1 ? 'event' : 'events'}`;
   }
 
   function buildDiagnosticsText(): string {
@@ -1698,6 +1698,30 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
 
   const isProblem = (r: RowHandle): boolean => r.row.dataset.state === 'warn' || r.row.dataset.state === 'fail';
 
+  // T8 V5 (Q11): "Checking" while the panel starts: until OBS has answered
+  // and every row has its first result, within the same grace period the
+  // Live tab gives a connection. A start that settles cleanly goes straight
+  // to All good; a real problem shows its count when the grace runs out. A
+  // wrong password is known at once, so it never waits.
+  const mountedAt = Date.now();
+  const checkingNow = (toCheck: number): boolean =>
+    toCheck > 0 && opts.client.state !== 'auth-failed' && Date.now() - mountedAt < CONNECTION_GRACE_MS;
+  const graceTimer = setTimeout(() => {
+    updateChecklist();
+    reportChecks();
+  }, CONNECTION_GRACE_MS + 50);
+
+  // T8 V5 (Q10): Connection settings says "Not connected" and opens by
+  // itself while OBS is not connected (once per drop, so the operator can
+  // still close it).
+  let connWasDown = false;
+  function updateConnectionFold(checking: boolean): void {
+    const down = !checking && opts.client.state !== 'identified';
+    connFold.value.textContent = down ? STATUS_CONN_NOT_CONNECTED : '';
+    if (down && !connWasDown) openFold('connection');
+    connWasDown = down;
+  }
+
   // The summary card and the Status tab's dot read the same count.
   let lastReportedChecks = -1;
   function reportChecks(): void {
@@ -1707,6 +1731,19 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     const missing = !missingRow.row.hidden && !isProblem(rowOverlay) ? 1 : 0;
     const rows = [rowStorage, rowWs, rowTransport, rowOverlay, rowHotkeys].filter(isProblem).length;
     const toCheck = rows + overlayProblems + missing;
+
+    const checking = checkingNow(toCheck);
+    updateConnectionFold(checking);
+    if (checking) {
+      summary.dataset.state = 'checking';
+      summaryTitle.textContent = STATUS_CHECKING_TITLE;
+      summaryLine.textContent = STATUS_CHECKING_LINE;
+      if (lastReportedChecks !== 0) {
+        lastReportedChecks = 0;
+        opts.onChecksChange?.(0);
+      }
+      return;
+    }
 
     summary.dataset.state = toCheck === 0 ? 'ok' : 'warn';
     summaryTitle.textContent = toCheck === 0 ? STATUS_ALL_GOOD_TITLE : `${toCheck} ${toCheck === 1 ? 'thing' : 'things'} to check`;
@@ -1761,6 +1798,7 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       unsubScanOnIdentify();
       unsubObsEvents();
       if (rescanTimer !== null) clearTimeout(rescanTimer);
+      clearTimeout(graceTimer);
       clearInterval(pollHandle);
       if (copyConfirmTimer !== null) clearTimeout(copyConfirmTimer);
       // A settings-save reconnect mounts a fresh view into the same

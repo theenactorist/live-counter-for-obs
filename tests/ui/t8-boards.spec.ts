@@ -76,7 +76,10 @@ test.describe('T8 part 8: Live boards', () => {
     await openStatusFolds(context);
   });
 
-  test('before a count (board Idle): the most recent preset first, the others below, + New count', async ({ page, context }) => {
+  test('before a count (board Idle): the most recent preset first with no label, the others below; LAST USED after a Start, kept across a reload', async ({
+    page,
+    context,
+  }) => {
     const presets = [
       preset('p-old', 'Morning prayer', 1, 5, '2026-12-01T10:00:00.000Z'),
       preset('p-new', 'Sunday service', 3, 40, '2026-12-04T10:00:00.000Z'),
@@ -93,7 +96,9 @@ test.describe('T8 part 8: Live boards', () => {
       const empty = page.getByTestId('live-empty');
       await expect(empty).toContainText('Start a count');
       const last = page.getByTestId('live-start-last');
-      await expect(last).toContainText('MOST RECENT');
+      // Nothing started yet: no label above the name (T8 V3, never MOST RECENT).
+      await expect(last).not.toContainText('MOST RECENT');
+      await expect(last).not.toContainText('LAST USED');
       await expect(last).toContainText('Start Sunday service');
       await expect(last).toContainText('3 to 40, manual');
       const rows = page.getByTestId('live-preset-row');
@@ -107,6 +112,16 @@ test.describe('T8 part 8: Live boards', () => {
       await expect(page.getByTestId('live-safety-confirm')).toHaveCount(0);
       await expect(page.getByTestId('current-value')).toHaveText('1');
       await expect(page.getByTestId('live-of')).toHaveText('of 5');
+
+      // End it: the card now says LAST USED Morning prayer, and still does after a reload.
+      await page.getByTestId('btn-end').click();
+      await page.getByTestId('end-hide').click();
+      await expect(last).toContainText('LAST USED');
+      await expect(last).toContainText('Start Morning prayer');
+      await page.reload();
+      await expect(page.getByTestId('live-start-last')).toContainText('LAST USED');
+      await expect(page.getByTestId('live-start-last')).toContainText('Start Morning prayer');
+      await expect(page.getByTestId('live-preset-row').first()).toContainText('Sunday service');
     } finally {
       await mock.close();
     }
@@ -220,8 +235,8 @@ test.describe('T8 part 8: Live boards', () => {
 
       const card = page.getByTestId('live-offline-card');
       await expect(card).toBeVisible({ timeout: 10_000 });
-      await expect(card).toContainText('Counting still works.');
-      await expect(card).toContainText('The overlay still gets each count.');
+      await expect(card).toContainText('Counting still works with these buttons.');
+      await expect(card).toContainText('Your keys and the ON AIR light come back when OBS is connected again.');
       await expect(page.getByTestId('status-chip')).toContainText('NOT CONNECTED');
       await expect(page.getByTestId('status-bar-text')).toHaveText('Trying OBS again every few seconds');
       await expect(page.getByTestId('plus-key-hint')).toHaveCount(0);

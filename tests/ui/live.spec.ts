@@ -72,10 +72,9 @@ async function startSession(page: Page, cfg: StartCfg): Promise<void> {
   }, cfg);
 }
 
-// T8: on a running count Start again sits inside the Jump sheet (and on the
-// finished footer); open the sheet first when the button is not on screen.
+// T8 V2: Start again is on the finished screen only. Mid-count, jumping to
+// the start number does the same.
 async function openStartAgain(page: Page): Promise<void> {
-  if ((await page.getByTestId('btn-reset').count()) === 0) await page.getByTestId('btn-jump').click();
   await page.getByTestId('btn-reset').click();
 }
 
@@ -142,7 +141,7 @@ test.describe('dock Live view', () => {
 
       await page.getByTestId('btn-jump').click();
       await page.getByTestId('jump-input').fill('2');
-      await expect(page.getByTestId('jump-preview')).toHaveText('0 → 2');
+      await expect(page.getByTestId('jump-preview')).toHaveText('The count goes from 0 to 2.');
 
       await page.getByTestId('jump-apply').click();
       await expect(page.getByTestId('current-value')).toHaveText('2');
@@ -407,6 +406,7 @@ test.describe('dock Live view', () => {
       await startSession(page, { startValue: 0, finishValue: 1000, mode: 'automatic', intervalSeconds: 0.25 });
       await page.getByTestId('auto-start').click();
       await page.getByTestId('btn-jump').click();
+      await page.getByTestId('jump-input').fill('999');
 
       await expect.poll(() => readValue(page), { timeout: 3000 }).toBeGreaterThan(1);
       // Read both in one go, while it is still counting.
@@ -414,7 +414,7 @@ test.describe('dock Live view', () => {
         document.querySelector('[data-testid="current-value"]')?.textContent,
         document.querySelector('[data-testid="jump-preview"]')?.textContent,
       ]);
-      expect(preview).toBe(`${value} → –`);
+      expect(preview).toBe(`The count goes from ${value} to 999.`);
     } finally {
       await mock.close();
     }
@@ -429,7 +429,7 @@ test.describe('dock Live view', () => {
     mock.setStudioMode(true);
     try {
       await openDock(page, { port: mock.port });
-      await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
+      await startSession(page, { startValue: 0, finishValue: 2, mode: 'manual' });
 
       const plus = page.getByTestId('btn-plus');
       await plus.click();
@@ -1040,7 +1040,7 @@ test.describe('dock Live view', () => {
       await input.pressSequentially('42', { delay: 350 });
 
       await expect(input).toHaveValue('42');
-      await expect(page.getByTestId('jump-preview')).toContainText('→ 42');
+      await expect(page.getByTestId('jump-preview')).toContainText('to 42.');
 
       const activeTestId = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
       expect(activeTestId).toBe('jump-input');
@@ -1545,7 +1545,8 @@ test.describe('dock Live view', () => {
       await page.getByTestId('btn-jump').click();
       await expect(page.getByTestId('jump-sheet')).toBeVisible();
       await page.getByTestId('jump-input').fill('4');
-      await expect(page.getByTestId('jump-preview')).toHaveText('0 → 4');
+      // T8 V2: one line only; on air it is the red one.
+      await expect(page.getByTestId('jump-preview')).toHaveCount(0);
       await expect(page.getByTestId('jump-on-air')).toHaveText('On air: viewers will see 0 change to 4.');
       await expect(page.getByTestId('jump-apply')).toHaveText('Jump to 4');
       await page.getByTestId('jump-apply').click();
@@ -1586,7 +1587,7 @@ test.describe('dock Live view', () => {
     });
     try {
       await openDock(page, { port: mock.port, livePollMs: 200 });
-      await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
+      await startSession(page, { startValue: 0, finishValue: 2, mode: 'manual' });
       await page.getByTestId('btn-plus').click();
       await page.getByTestId('btn-plus').click();
       await expect(page.getByTestId('current-value')).toHaveText('2');
@@ -1668,7 +1669,10 @@ test.describe('dock Live view', () => {
       await expect(confirm).toHaveCount(0);
       await expect(showHide).toHaveText('Hide');
 
-      await page.getByTestId('btn-plus').click();
+      // Start again is on the finished screen (T8 V2): jump to the finish.
+      await page.getByTestId('btn-jump').click();
+      await page.getByTestId('jump-input').fill('10');
+      await page.getByTestId('jump-apply').click();
       await openStartAgain(page); // off air: acts at once
       await expect(confirm).toHaveCount(0);
       await expect(page.getByTestId('current-value')).toHaveText('0');
