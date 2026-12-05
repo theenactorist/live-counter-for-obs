@@ -1,7 +1,8 @@
 # T4: the installer fixture tests on GitHub's machines. The Windows tests need
 # Windows PowerShell 5.1, which only a Windows machine has; the Mac tests need
 # osascript and ditto. Runs on pushes to the test-only branch ci/windows-tests
-# (never merged) and on pull requests into main.
+# (never merged) and on pull requests into main. T6 adds a job that installs
+# the real OBS Studio for Windows and runs the installer against it.
 name: Installer tests
 
 on:
@@ -31,6 +32,60 @@ jobs:
       - run: npm run package
       - name: Installer tests
         run: npx vitest run tests/installer
+
+  # T6: the real OBS Studio for Windows on GitHub's x64 Windows machine, and
+  # install.ps1 run the operator's way (irm <raw URL> | iex). The steps are in
+  # scripts/ci/real-obs-windows.ps1. On a pull request the scripts are
+  # fetched at the pull request's own commit, because raw.githubusercontent.com
+  # does not serve the merge commit GitHub tests.
+  windows-real-obs:
+    name: Windows, real OBS Studio
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      OBS_VERSION: '33.0.3'
+      OBS_SHA256: 700be33c01468c2a1e43820bbcc49ba914f570f0f82250022bb680fba43b2a67
+      LC_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run package
+      - name: Cache the OBS installer
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}\obs-installer
+          key: obs-installer-windows-x64-${{ env.OBS_VERSION }}
+      - name: Install OBS Studio
+        shell: powershell
+        run: .\scripts\ci\real-obs-windows.ps1 -Step InstallObs
+      - name: Open OBS once so it saves its settings
+        shell: powershell
+        run: .\scripts\ci\real-obs-windows.ps1 -Step FirstRun
+      - name: Install Live Counter (irm | iex)
+        shell: powershell
+        run: .\scripts\ci\real-obs-windows.ps1 -Step Install
+      - name: Install again (nothing changes)
+        shell: powershell
+        run: .\scripts\ci\real-obs-windows.ps1 -Step Rerun
+      - name: Open OBS with Live Counter and read its log
+        shell: powershell
+        run: .\scripts\ci\real-obs-windows.ps1 -Step RunObs
+      - name: Uninstall Live Counter (irm | iex)
+        shell: powershell
+        run: .\scripts\ci\real-obs-windows.ps1 -Step Uninstall
+      - name: Keep the OBS logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-obs-windows
+          path: ${{ runner.temp }}\lc-real-obs-artifacts
+          if-no-files-found: ignore
+          retention-days: 14
 
   macos:
     name: macOS
