@@ -5183,6 +5183,8 @@ test.describe('dock Setup + Presets views', () => {
           const content = overlay.getByTestId('overlay-content');
           await expect(content).toHaveAttribute('data-look', look, { timeout: 5000 });
           await expect(content).toHaveCSS('background-color', expected[look].bg);
+          // T8 part 10: the stacked looks never show the count twice.
+          if (look !== 'lowerThird') await expect(overlay.getByTestId('overlay-text-before')).toHaveText('HALLELUJAH');
           const box = await content.boundingBox();
           expect(box).not.toBeNull();
           expected[look].where(box!);

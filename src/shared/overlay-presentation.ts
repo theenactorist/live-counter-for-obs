@@ -26,7 +26,7 @@
 import { applyLookFrame } from './overlay-looks.js';
 import type { StyleConfig, OverlayLayout, AnimationConfig } from '../engine/types.js';
 import { DEFAULT_STYLE } from './default-style.js';
-import { substituteLabel, inlineContent } from './template-content.js';
+import { substituteLabel, inlineContent, lookStackedLabel } from './template-content.js';
 
 export interface PresentationNodes {
   /** The flex box laying out number/before/after/ghost-wrap relative to each other. Callers position this within their own viewport/container. */
@@ -205,6 +205,7 @@ function applyLayoutContent(
   template: string | null,
   valueText: string,
   fixedWidthDigits: boolean,
+  hasLook = false,
 ): void {
   const { beforeEl, numberEl, afterEl, behindEl } = nodes;
   paintNumberText(numberEl, valueText, fixedWidthDigits);
@@ -216,7 +217,7 @@ function applyLayoutContent(
       break;
     case 'textAbove':
     case 'textBelow':
-      beforeEl.textContent = substituteLabel(template, valueText);
+      beforeEl.textContent = hasLook ? lookStackedLabel(template) : substituteLabel(template, valueText);
       afterEl.textContent = '';
       behindEl.textContent = '';
       break;
@@ -292,7 +293,7 @@ export function applyPresentation(nodes: PresentationNodes, input: ApplyPresenta
   behindEl.style.opacity = '0.18';
 
   applyLayoutStyle(nodes, s.layout);
-  applyLayoutContent(nodes, s.layout, input.template, input.value, isOswald(s.fontFamily));
+  applyLayoutContent(nodes, s.layout, input.template, input.value, isOswald(s.fontFamily), s.look !== undefined);
   // T8 part 7: the look's backdrop, corners and shadow (nothing for a style
   // without a look, which keeps its own padding and background above).
   applyLookFrame(nodes, s);
