@@ -3,7 +3,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BASE_USER_INI,
   LUA,
@@ -48,6 +48,11 @@ async function installed(opts: FixtureOptions = {}): Promise<Fixture> {
   expect(r.code, r.out).toBe(0);
   return fx;
 }
+
+// T5 V4: each test runs the real installer with osascript (JXA) steps, which
+// take several seconds when the machine is busy, so vitest's 5 s default
+// timed out under load. The Windows tests use 120 s for the same reason.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 describe.skipIf(process.platform !== 'darwin')('Mac uninstaller (uninstall.sh)', () => {
   it('removes the dock, the script entries and the install folder, and leaves the rest alone', async () => {

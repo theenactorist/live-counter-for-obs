@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Live Counter for OBS: install</title>
+  <meta name="description" content="A big on-screen counter you run from a panel inside OBS. Install it on a Mac or Windows PC with one line." />
+  <link rel="preload" href="fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/bricolage-grotesque-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <style>
+    /* Fonts are served from this site (fonts/, with their SIL Open Font
+       Licences), so the page makes no request to any other address. */
+    @font-face { font-family: 'Bricolage Grotesque'; font-style: normal; font-weight: 200 800; font-display: swap; src: url(fonts/bricolage-grotesque-latin-opsz-normal.woff2) format('woff2'); }
+    @font-face { font-family: 'Instrument Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/instrument-sans-latin-400-normal.woff2) format('woff2'); }
+    @font-face { font-family: 'Instrument Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/instrument-sans-latin-500-normal.woff2) format('woff2'); }
+    @font-face { font-family: 'Instrument Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/instrument-sans-latin-600-normal.woff2) format('woff2'); }
+    @font-face { font-family: 'Instrument Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/instrument-sans-latin-700-normal.woff2) format('woff2'); }
+    @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/jetbrains-mono-latin-500-normal.woff2) format('woff2'); }
+    @font-face { font-family: 'Oswald'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/oswald-latin-600-normal.woff2) format('woff2'); }
+
+    :root {
+      --ground: #17121C;
+      --surface: #221A29;
+      --raised: #1E1724;
+      --well: #0F0B13;
+      --line: #3A2F43;
+      --line-soft: #2E2536;
+      --line-strong: #4A3E55;
+      --gold: #E9B949;
+      --gold-hover: #F5D27E;
+      --text: #F4EEF7;
+      --text-2: #CFC5D8;
+      --muted: #B9AEC2;
+      --faint: #8F8399;
+      --nav: #D9CFE0;
+      --ok: #9BE3B0;
+      --live: #E5484D;
+      --head: 'Bricolage Grotesque', system-ui, sans-serif;
+      --body: 'Instrument Sans', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, monospace;
+      --count: 'Oswald', 'Arial Narrow', sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--ground); }
+    body { margin: 0; background: var(--ground); color: var(--text); font: 400 16px/1.55 var(--body); -webkit-text-size-adjust: 100%; }
+    a { color: var(--gold); }
+    a:hover { color: var(--gold-hover); }
+    button { font: inherit; cursor: pointer; }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    h1, h2, h3 { font-family: var(--head); margin: 0; }
+    p { margin: 0; }
+    code { font-family: var(--mono); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 40px; }
+
+    /* Which parts show. <html> carries data-os (mac or windows) once the
+       script has picked a system, and data-device="phone" on a phone.
+       With no data-os (no JavaScript, or a system the page cannot tell),
+       both systems show, each under its own heading. */
+    :root:not([data-os]) .when-picked { display: none !important; }
+    :root[data-os] .when-both { display: none !important; }
+    :root[data-os="mac"] .os-win { display: none !important; }
+    :root[data-os="windows"] .os-mac { display: none !important; }
+    :root[data-device="phone"] .desktop-only { display: none !important; }
+    :root:not([data-device="phone"]) .phone-only { display: none !important; }
+    :root:not(.js) .js-only { display: none !important; }
+
+    /* Header */
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 28px 0; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
+    .brand:hover { color: var(--text); }
+    .mark { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px; background: var(--gold); color: var(--ground); font: 600 17px/1 var(--count); }
+    .brand-name { font: 700 19px/1 var(--head); letter-spacing: -0.01em; }
+    .brand-name span { font-weight: 500; color: var(--muted); }
+    .nav { display: flex; align-items: center; gap: 24px; font-size: 15px; }
+    .nav a { color: var(--nav); text-decoration: none; }
+    .nav a:hover { color: var(--text); }
+    .version { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font: 500 13px/1.4 var(--mono); color: var(--muted); }
+
+    /* Hero */
+    .hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 56px; align-items: start; padding: 28px 0 88px; }
+    .hero-text { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+    .intro { display: flex; flex-direction: column; gap: 16px; }
+    .eyebrow { font: 600 13px/1.3 var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); }
+    h1 { font-size: 64px; font-weight: 700; line-height: 1.02; letter-spacing: -0.03em; text-wrap: balance; }
+    .lede { max-width: 34em; font-size: 19px; color: var(--text-2); }
+
+    /* Install card */
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 26px; display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .card h2 { font-size: 22px; line-height: 1.2; }
+    .seg { display: inline-flex; padding: 4px; background: var(--ground); border: 1px solid var(--line); border-radius: 11px; gap: 4px; }
+    .seg button { border: 0; border-radius: 8px; padding: 8px 18px; min-height: 36px; background: transparent; color: var(--nav); font-weight: 500; font-size: 14px; }
+    .seg button[aria-pressed="true"] { background: var(--gold); color: var(--ground); font-weight: 600; }
+    .os-note { margin-top: -10px; font-size: 14px; color: var(--muted); }
+    .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 22px; }
+    .steps > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 14px; }
+    .num { width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid var(--gold); color: var(--gold); display: flex; align-items: center; justify-content: center; font: 600 15px/1 var(--count); }
+    .num.now { background: var(--gold); color: var(--ground); }
+    .step-title { margin: 3px 0 2px; font-weight: 600; }
+    .step-text { font-size: 15px; color: var(--muted); }
+    .step-text strong { color: var(--text); }
+    .paste { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    /* Space between the Mac and Windows lines only when both show; a hidden
+       sibling still counts for the + selector. */
+    :root:not([data-os]) .paste + .paste { margin-top: 18px; }
+    .paste h3 { font: 700 16px/1.3 var(--head); color: var(--gold); margin-top: 3px; }
+    .cmd { display: flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--well); }
+    /* T5 V8: the whole line is always visible. It wraps inside its box,
+       breaking inside the address where it must, and never scrolls. */
+    .cmd code { flex: 1; min-width: 0; padding: 14px 16px; font-weight: 500; font-size: 14px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .copy { flex: none; border: 0; padding: 0 22px; background: var(--gold); color: var(--ground); font-weight: 600; font-size: 15px; min-width: 96px; }
+    .copy:hover { background: var(--gold-hover); }
+    .help { font-size: 14px; color: var(--muted); }
+    .help:empty { display: none; }
+    .help.ok { color: var(--ok); }
+    .changes { border-top: 1px solid var(--line); padding-top: 16px; }
+    .changes summary { font-weight: 600; font-size: 15px; color: var(--gold); }
+    .changes ul { margin: 12px 0 0; padding-left: 20px; font-size: 15px; color: var(--text-2); display: flex; flex-direction: column; gap: 6px; }
+    details summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; column-gap: 8px; }
+    details summary::-webkit-details-marker { display: none; }
+    details summary::after { content: '+'; margin-left: auto; padding-left: 12px; font-family: var(--mono); color: var(--gold); }
+    details[open] > summary::after { content: '\2212'; }
+
+    /* Phone: install on the computer that runs OBS */
+    .phone-card { gap: 16px; padding: 20px; border-radius: 16px; }
+    .on-computer { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 10px; background: #2C2234; }
+    .on-computer svg { flex: none; margin-top: 2px; }
+    .on-computer p { font-size: 14px; color: #E7DEEC; }
+    .link-btn { min-height: 46px; border: 1px solid var(--gold); border-radius: 10px; background: transparent; color: var(--gold); font-weight: 600; font-size: 15px; }
+    .link-shown { font: 500 13px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+    .what-paste { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 16px; }
+    .what-paste h2 { font-size: 19px; }
+    .what-paste .seg { display: flex; }
+    .what-paste .seg button { flex: 1; min-height: 40px; }
+    .read-cmd { display: block; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--well); font-weight: 500; font-size: 13px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
+    .what-paste ol { margin: 2px 0 0; padding-left: 20px; font-size: 14px; color: var(--text-2); display: flex; flex-direction: column; gap: 6px; }
+    .what-paste ol strong { color: var(--text); }
+
+    /* The working demo: the panel's +1 and -1 move the on-screen count. */
+    .demo-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding-top: 8px; }
+    .demo { position: relative; padding-bottom: 150px; }
+    .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; background: #0B0810; border: 1px solid var(--line-soft); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .live { position: absolute; top: 14px; left: 14px; padding: 4px 10px; border-radius: 6px; background: var(--live); color: #FFFFFF; font: 600 12px/1.2 var(--body); letter-spacing: 0.08em; }
+    .program { position: absolute; top: 16px; right: 16px; font-size: 12px; color: var(--faint); }
+    .overlay { display: flex; align-items: baseline; gap: 14px; }
+    .overlay-label { font: 600 30px/1 var(--count); letter-spacing: 0.04em; color: var(--text); }
+    .overlay-count { font: 600 112px/1 var(--count); color: var(--gold); font-variant-numeric: tabular-nums; }
+    .panel { position: absolute; left: -20px; bottom: 0; width: 270px; background: #1C1C1F; border: 1px solid #34343A; border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); overflow: hidden; }
+    .panel-tabs { display: flex; font-size: 11px; color: #A8A8B0; border-bottom: 1px solid #2C2C31; }
+    .panel-tabs span { flex: 1; padding: 8px 0; text-align: center; }
+    .panel-tabs .on { color: #FFFFFF; box-shadow: inset 0 -2px 0 #4C8DF6; }
+    .panel-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .panel-read { display: flex; flex-direction: column; gap: 8px; }
+    .panel-count { font: 700 38px/1 var(--body); color: #FFFFFF; font-variant-numeric: tabular-nums; }
+    .panel-progress { font-size: 12px; color: #B8B8C0; }
+    .panel-btns { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; margin-top: 4px; }
+    .panel-btns button { min-height: 44px; border: 1px solid #3A3A42; border-radius: 8px; background: #2A2A30; color: #FFFFFF; font-weight: 700; font-size: 17px; }
+    .panel-btns button:hover { background: #34343B; }
+    .demo-note { margin-left: 266px; font-size: 14px; color: var(--muted); }
+
+    /* Sections */
+    .band { padding: 72px 0; border-top: 1px solid var(--line-soft); }
+    .band h2 { font-size: 36px; line-height: 1.1; letter-spacing: -0.02em; }
+    .parts { display: flex; flex-direction: column; gap: 32px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; }
+    .tile { background: var(--raised); border: 1px solid var(--line-soft); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 8px; }
+    .tile h3 { font-size: 19px; line-height: 1.3; }
+    .tile p { color: var(--text-2); font-size: 15px; }
+    .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 40px; align-items: start; }
+    .keys-text { display: flex; flex-direction: column; gap: 12px; }
+    .keys-text p { color: var(--text-2); max-width: 30em; }
+    .key-list { background: var(--raised); border: 1px solid var(--line-soft); border-radius: 14px; padding: 8px 22px; margin: 0; }
+    .key-list div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+    .key-list div:last-child { border-bottom: 0; }
+    .key-list dt { font-weight: 500; }
+    .key-list dd { margin: 0; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; color: var(--faint); }
+    .kc { display: inline-block; min-width: 22px; padding: 2px 7px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; background: var(--surface); font: 500 13px/18px var(--mono); color: var(--text); text-align: center; }
+    .more { display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; }
+    .more > h2 { margin-bottom: 10px; }
+    .fold { background: var(--raised); border: 1px solid var(--line-soft); border-radius: 14px; padding: 18px 22px; }
+    .fold > summary { font: 600 17px/1.4 var(--body); }
+    .fold > summary .aside { font-weight: 400; color: var(--muted); }
+    .fold-body { margin-top: 14px; display: flex; flex-direction: column; gap: 14px; color: var(--text-2); font-size: 15px; }
+    .fold-body h3 { font-size: 17px; color: var(--text); }
+    .fold-body code { font-size: 13px; color: var(--text); }
+    .fold-body .cmd code { font-size: 14px; }
+    .fold-body b { color: var(--text); }
+    .fold-body ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+    .os-mac, .os-win { min-width: 0; }
+    .fold-body > .os-mac, .fold-body > .os-win { display: flex; flex-direction: column; gap: 14px; }
+    .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 14px; align-items: start; }
+    .shots figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+    .shots img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line-soft); background: var(--well); }
+    .shots figcaption { font-size: 13px; color: var(--muted); }
+    .warn { border-left: 3px solid var(--gold); background: #2C2234; padding: 12px 14px; border-radius: 0 10px 10px 0; }
+    .warn .tag { font: 600 12px/1.3 var(--body); letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); margin-bottom: 4px; }
+    .foot { padding: 32px 0 48px; border-top: 1px solid var(--line-soft); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--faint); }
+
+    /* Narrow screens: the phone artboard's sizes. */
+    @media (max-width: 760px) {
+      .demo { padding-bottom: 0; display: flex; flex-direction: column; gap: 10px; }
+      .panel { position: static; width: auto; box-shadow: none; }
+      .panel-tabs { display: none; }
+      .panel-body { flex-direction: row; align-items: center; gap: 12px; padding: 12px 14px; }
+      .panel-read { flex: 1; min-width: 0; gap: 2px; }
+      .panel-count { font-size: 28px; }
+      .panel-btns { display: flex; margin: 0; }
+      .panel-btns button { min-width: 56px; min-height: 48px; }
+      .demo-note { margin-left: 0; font-size: 13px; }
+      .overlay { gap: 8px; }
+      .overlay-label { font-size: 17px; }
+      .overlay-count { font-size: 62px; }
+      .live { top: 10px; left: 10px; font-size: 11px; padding: 3px 8px; }
+      .program { top: 11px; right: 12px; }
+    }
+    @media (max-width: 600px) {
+      .wrap { padding: 0 20px; }
+      .top { padding: 18px 0; }
+      .mark { width: 30px; height: 30px; font-size: 15px; }
+      .brand-name { font-size: 17px; }
+      .nav .wide-only { display: none; }
+      .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+      .hero { gap: 32px; padding: 14px 0 32px; }
+      .hero-text { gap: 24px; }
+      .intro { gap: 14px; }
+      .eyebrow { font-size: 12px; }
+      h1 { font-size: 40px; line-height: 1.04; }
+      .lede { font-size: 17px; }
+      .card { padding: 20px; gap: 18px; }
+      .steps > li { gap: 12px; }
+      .cmd { flex-direction: column; }
+      .cmd code { font-size: 13px; }
+      .copy { min-height: 46px; }
+      .band { padding: 32px 0; }
+      .band h2 { font-size: 26px; line-height: 1.15; }
+      .parts { gap: 16px; }
+      .tiles { gap: 12px; }
+      .tile { padding: 16px; border-radius: 12px; }
+      .tile h3 { font-size: 17px; }
+      .tile p, .keys-text p { font-size: 14px; }
+      .keys { gap: 12px; }
+      .key-list { padding: 4px 16px; border-radius: 12px; }
+      .key-list div { padding: 10px 0; font-size: 15px; gap: 10px; }
+      .kc { min-width: 20px; padding: 1px 6px; font-size: 12px; }
+      .fold { padding: 14px 16px; border-radius: 12px; }
+      .fold > summary { font-size: 16px; }
+      .fold > summary .aside { display: none; }
+      .fold-body { font-size: 14px; }
+      .foot { flex-direction: column; gap: 6px; font-size: 13px; padding: 20px 0 32px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="#top" aria-label="Live Counter for OBS, top of the page">
+        <span class="mark" aria-hidden="true">×</span>
+        <span class="brand-name">Live Counter <span>for OBS</span></span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#help">Help</a>
+        <a class="wide-only" href="https://github.com/theenactorist/live-counter-for-obs">Code on GitHub</a>
+        <span class="version wide-only">v__VERSION__</span>
+      </nav>
+    </header>
+
+    <main>
+      <section id="top" class="hero">
+        <div class="hero-text">
+          <div class="intro">
+            <p class="eyebrow">Free for OBS 31 and later, Mac and Windows</p>
+            <h1>Count it live, right on the stream.</h1>
+            <p class="lede">A big on-screen counter you run from a panel inside OBS. The room shouts Hallelujah, you tap +1, and everyone watching sees it.</p>
+          </div>
+
+          <!-- A computer: the one line for this system, with Copy and the switch. -->
+          <div id="install" class="card desktop-only">
+            <div class="card-head">
+              <h2>Install in one line</h2>
+              <div class="seg when-picked" role="group" aria-label="Your computer">
+                <button type="button" data-pick="mac" aria-pressed="false">Mac</button>
+                <button type="button" data-pick="windows" aria-pressed="false">Windows</button>
+              </div>
+            </div>
+            <p class="os-note when-picked" id="os-note" aria-live="polite"></p>
+
+            <ol class="steps">
+              <li>
+                <span class="num" aria-hidden="true">1</span>
+                <div><p class="step-title">Quit OBS</p><p class="step-text">The installer changes OBS settings, so OBS has to be closed. You need OBS 31 or later, opened once before.</p></div>
+              </li>
+              <li>
+                <span class="num now" aria-hidden="true">2</span>
+                <div>
+                  <div class="paste os-mac">
+                    <h3 class="when-both">On a Mac</h3>
+                    <p class="step-title">Paste this in Terminal and press Return</p>
+                    <div class="cmd"><code data-cmd id="cmd-mac">curl -fsSL __SITE_ORIGIN__/install.sh | bash</code><button class="copy" type="button" data-copy="cmd-mac" data-app="Terminal" data-key="Return">Copy</button></div>
+                    <p class="help" aria-live="polite" data-idle="Open Terminal: press Cmd and Space, type Terminal, press Return.">Open Terminal: press Cmd and Space, type Terminal, press Return.</p>
+                  </div>
+                  <div class="paste os-win">
+                    <h3 class="when-both">On Windows</h3>
+                    <p class="step-title">Paste this in PowerShell and press Enter</p>
+                    <div class="cmd"><code data-cmd id="cmd-win">irm __SITE_ORIGIN__/install.ps1 | iex</code><button class="copy" type="button" data-copy="cmd-win" data-app="PowerShell" data-key="Enter">Copy</button></div>
+                    <p class="help" aria-live="polite" data-idle="Open PowerShell: press the Windows key, type PowerShell, press Enter.">Open PowerShell: press the Windows key, type PowerShell, press Enter.</p>
+                  </div>
+                </div>
+              </li>
+              <li>
+                <span class="num" aria-hidden="true">3</span>
+                <div><p class="step-title">Open OBS</p><p class="step-text">The Live Counter panel is there and already connected. Put your scene in Program, then click <strong>Add overlay to my scene</strong> in the panel.</p></div>
+              </li>
+            </ol>
+
+            <details class="changes">
+              <summary>What does this change on my computer?</summary>
+              <ul>
+                <li>Adds the Live Counter panel to OBS and the hotkey script to each scene collection.</li>
+                <li>Turns on OBS's WebSocket server, keeping your password, so the panel can connect.</li>
+                <li>Saves a copy of every OBS settings file before it changes it. Run it again to update.</li>
+              </ul>
+            </details>
+          </div>
+
+          <!-- A phone: install happens on the computer that runs OBS. -->
+          <div class="card phone-card phone-only">
+            <div class="on-computer">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E9B949" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg>
+              <p>Install on the computer that runs OBS. Send yourself this page so it's there when you sit down.</p>
+            </div>
+            <button type="button" class="link-btn" id="copy-link">Copy this page's link</button>
+            <p class="link-shown" id="link-shown" aria-live="polite" hidden></p>
+
+            <div class="what-paste">
+              <h2>What you'll paste</h2>
+              <div class="seg" role="group" aria-label="That computer">
+                <button type="button" data-pick="mac" aria-pressed="false">Mac</button>
+                <button type="button" data-pick="windows" aria-pressed="false">Windows</button>
+              </div>
+              <code class="read-cmd os-mac" data-cmd>curl -fsSL __SITE_ORIGIN__/install.sh | bash</code>
+              <code class="read-cmd os-win" data-cmd>irm __SITE_ORIGIN__/install.ps1 | iex</code>
+              <ol>
+                <li>Quit OBS.</li>
+                <li class="os-mac">Paste the line in Terminal and press Return.</li>
+                <li class="os-win">Paste the line in PowerShell and press Enter.</li>
+                <li>Open OBS. The panel is there and connected. Click <strong>Add overlay to my scene</strong>.</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-col">
+          <div class="demo" role="group" aria-label="Try the counter">
+            <div class="stage">
+              <span class="live">LIVE</span>
+              <span class="program">Program</span>
+              <div class="overlay" aria-live="polite">
+                <span class="overlay-label">HALLELUJAH ×</span>
+                <span class="overlay-count" data-count>37</span>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-tabs" aria-hidden="true"><span>Presets</span><span>Setup</span><span class="on">Live</span><span>Diagnostics</span></div>
+              <div class="panel-body">
+                <div class="panel-read">
+                  <span class="panel-count" data-count>37</span>
+                  <span class="panel-progress" id="progress">37 of 50 (74%), counting up, manual</span>
+                </div>
+                <div class="panel-btns">
+                  <button type="button" id="demo-inc" aria-label="Plus one">+1</button>
+                  <button type="button" id="demo-dec" aria-label="Minus one">−1</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="demo-note js-only">Try it: press +1 in the panel. It works like the panel in OBS, shown small, and the number above it is what viewers see.</p>
+        </div>
+      </section>
+
+      <section class="band parts" aria-labelledby="parts">
+        <h2 id="parts">Three parts, all inside OBS</h2>
+        <div class="tiles">
+          <div class="tile"><h3>A control panel</h3><p>A dock in OBS with +1, −1, Undo, Jump to a number, Show and Hide, plus an automatic mode you can pause and speed up.</p></div>
+          <div class="tile"><h3>An on-screen counter</h3><p>A clear overlay with your own label, colours and size. It comes back paused after a restart, so the count is never lost.</p></div>
+          <div class="tile"><h3>Keys and Stream Deck</h3><p>Five shortcuts come pre-set, and they work from a Stream Deck too. A LIVE light tells you when the counter is on air.</p></div>
+        </div>
+      </section>
+
+      <section class="band keys" aria-labelledby="keys">
+        <div class="keys-text">
+          <h2 id="keys">The keys are already set</h2>
+          <p>Change any of them in OBS under Settings, then Hotkeys. If a key already does something else in OBS, pick another so it does only one thing.</p>
+        </div>
+        <dl class="key-list">
+          <div><dt>+1</dt><dd><span class="kc">Ctrl</span>+<span class="kc os-mac">Option</span><span class="when-both">or</span><span class="kc os-win">Alt</span>+<span class="kc">=</span></dd></div>
+          <div><dt>−1</dt><dd><span class="kc">Ctrl</span>+<span class="kc os-mac">Option</span><span class="when-both">or</span><span class="kc os-win">Alt</span>+<span class="kc">−</span></dd></div>
+          <div><dt>Undo</dt><dd><span class="kc">Ctrl</span>+<span class="kc os-mac">Option</span><span class="when-both">or</span><span class="kc os-win">Alt</span>+<span class="kc">Z</span></dd></div>
+          <div><dt>Pause or resume</dt><dd><span class="kc">Ctrl</span>+<span class="kc os-mac">Option</span><span class="when-both">or</span><span class="kc os-win">Alt</span>+<span class="kc">P</span></dd></div>
+          <div><dt>Show or hide</dt><dd><span class="kc">Ctrl</span>+<span class="kc os-mac">Option</span><span class="when-both">or</span><span class="kc os-win">Alt</span>+<span class="kc">H</span></dd></div>
+        </dl>
+      </section>
+
+      <section id="help" class="band more" aria-labelledby="more">
+        <h2 id="more">More ways and help</h2>
+
+        <details class="fold" id="double-click">
+          <summary>Prefer double-clicking? <span class="aside">Download the zip instead</span></summary>
+          <div class="fold-body">
+            <p>Download <a href="https://github.com/theenactorist/live-counter-for-obs/releases/latest/download/live-counter-for-obs.zip">the Live Counter zip</a> from the latest release and open it. Quit OBS first.</p>
+            <div class="os-mac">
+              <h3 class="when-both">On a Mac</h3>
+              <ol>
+                <li>In the <code>live-counter-for-obs</code> folder, double-click <code>Install Live Counter.command</code>.</li>
+                <li>The first time, your Mac says it was <b>Not Opened</b>. Click <b>Done</b>.</li>
+                <li>Open <b>System Settings → Privacy &amp; Security</b> and scroll down to <b>Security</b>. Click <b>Open Anyway</b>. If System Settings was already open and there is no Open Anyway button, quit System Settings and open it again.</li>
+                <li>Click <b>Open Anyway</b> again in the box that appears.</li>
+                <li>Use Touch ID or type your Mac password. The installer then runs in Terminal. Wait for <b>Done. Open OBS.</b></li>
+              </ol>
+              <p>Your Mac asks only the first time. Next time, a double-click is enough.</p>
+              <div class="shots">
+                <figure><img src="img/mac-not-opened.png" width="520" height="600" loading="lazy" alt="Mac message: Install Live Counter.command Not Opened, with Move to Trash and Done buttons." /><figcaption>Step 2: click Done.</figcaption></figure>
+                <figure><img src="img/mac-open-anyway.png" width="1446" height="1250" loading="lazy" alt="System Settings, Privacy and Security, with an Open Anyway button beside the blocked file." /><figcaption>Step 3: Open Anyway, under Security.</figcaption></figure>
+                <figure><img src="img/mac-open-anyway-confirm.png" width="520" height="732" loading="lazy" alt="Mac message asking to open Install Live Counter.command, with an Open Anyway button." /><figcaption>Step 4: Open Anyway again.</figcaption></figure>
+                <figure><img src="img/mac-touch-id.png" width="520" height="676" loading="lazy" alt="Privacy and Security asking for Touch ID or an administrator password." /><figcaption>Step 5: Touch ID or your password.</figcaption></figure>
+              </div>
+            </div>
+            <div class="os-win">
+              <h3 class="when-both">On Windows</h3>
+              <ol>
+                <li>Right-click the zip and choose <b>Extract All</b>, then open the <code>live-counter-for-obs</code> folder.</li>
+                <li>Double-click <code>Install Live Counter.bat</code>.</li>
+                <li>If Windows says <b>Windows protected your PC</b>, click <b>More info</b>, then <b>Run anyway</b>. If it asks <b>Do you want to run this file?</b>, click <b>Run</b>.</li>
+                <li>Wait for <b>Done. Open OBS.</b></li>
+              </ol>
+              <p>If Windows blocks the file and offers no way to run it, use the PowerShell line instead.</p>
+              <div class="warn">
+                <p class="tag">Not checked yet</p>
+                <p>These Windows steps have not been tried on a real Windows PC yet. The PowerShell line is the surer way.</p>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <details class="fold" id="update">
+          <summary>Update or remove Live Counter</summary>
+          <div class="fold-body">
+            <p>To update, quit OBS and run the same line again, or double-click the installer in a newer zip. It keeps your settings, presets and keys.</p>
+            <p>To remove it, quit OBS and run the uninstall line, or double-click <code>Uninstall Live Counter</code> in the zip.</p>
+            <div class="paste os-mac">
+              <h3 class="when-both">On a Mac, in Terminal</h3>
+              <div class="cmd"><code data-cmd id="cmd-mac-uninstall">curl -fsSL __SITE_ORIGIN__/uninstall.sh | bash</code><button class="copy" type="button" data-copy="cmd-mac-uninstall" data-app="Terminal" data-key="Return">Copy</button></div>
+              <p class="help" aria-live="polite" data-idle=""></p>
+            </div>
+            <div class="paste os-win">
+              <h3 class="when-both">On Windows, in PowerShell</h3>
+              <div class="cmd"><code data-cmd id="cmd-win-uninstall">irm __SITE_ORIGIN__/uninstall.ps1 | iex</code><button class="copy" type="button" data-copy="cmd-win-uninstall" data-app="PowerShell" data-key="Enter">Copy</button></div>
+              <p class="help" aria-live="polite" data-idle=""></p>
+            </div>
+            <p>It removes the panel, the hotkey script and the Live Counter files. Your keys go back to the suggested ones if you install again later. The WebSocket server stays on, and the <b>Live Counter Overlay</b> source stays in your scene until you delete it.</p>
+          </div>
+        </details>
+
+        <details class="fold" id="trouble">
+          <summary>Something not working?</summary>
+          <div class="fold-body">
+            <p>Open the panel's <b>Diagnostics</b> tab. Each part shows a green tick or the exact fix. Still stuck? Click <b>Copy diagnostics</b> and send it to whoever is helping you.</p>
+            <p>The installers are plain text you can read before you run them. The full guide, with pictures and the steps for installing by hand, is in the zip and on <a href="https://github.com/theenactorist/live-counter-for-obs">GitHub</a>.</p>
+          </div>
+        </details>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Free and open source. <a href="https://github.com/theenactorist/live-counter-for-obs">View the code on GitHub</a>.</span>
+      <span>Fonts: Bricolage Grotesque, Instrument Sans, JetBrains Mono and Oswald, under the <a href="fonts/oswald-OFL.txt">SIL Open Font License</a>.</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      root.classList.add('js');
+
+      // The commands carry the address this page was built for. When the page
+      // is served over the web, use the address it is actually on, so a
+      // preview copy hands out its own scripts.
+      if (location.protocol === 'http:' || location.protocol === 'https:') {
+        document.querySelectorAll('[data-cmd]').forEach(function (el) {
+          el.textContent = el.textContent.replace(/https?:\/\/[^/\s]+/, location.origin);
+        });
+      }
+
+      // Which device and system: the browser's own report where it gives one,
+      // else the user agent. A phone or tablet gets the phone layout. A
+      // computer the page cannot tell (Linux, ChromeOS) shows both systems.
+      function detect() {
+        var p = '';
+        var mobile = false;
+        try {
+          if (navigator.userAgentData) {
+            p = navigator.userAgentData.platform || '';
+            mobile = !!navigator.userAgentData.mobile;
+          }
+        } catch (e) {}
+        var ua = navigator.userAgent || '';
+        if (mobile || /android|iphone|ipad|ipod/i.test(ua)) return 'phone';
+        if (!p) p = ua;
+        // iPadOS reports itself as a Mac; a touch screen gives it away.
+        if (/mac/i.test(p)) return navigator.maxTouchPoints > 1 ? 'phone' : 'mac';
+        if (/win/i.test(p)) return 'windows';
+        return 'unknown';
+      }
+      var detected = detect();
+      root.setAttribute('data-os-detected', detected);
+      if (detected === 'phone') root.setAttribute('data-device', 'phone');
+
+      var picked = false;
+      var note = document.getElementById('os-note');
+      function show(os) {
+        root.setAttribute('data-os', os);
+        document.querySelectorAll('[data-pick]').forEach(function (b) {
+          b.setAttribute('aria-pressed', b.getAttribute('data-pick') === os ? 'true' : 'false');
+        });
+        if (!picked) {
+          note.textContent = os === 'mac'
+            ? 'We picked Mac for this computer. On Windows? Switch above.'
+            : 'We picked Windows for this computer. On a Mac? Switch above.';
+        } else {
+          note.textContent = os === 'mac' ? 'Showing the Mac steps.' : 'Showing the Windows steps.';
+        }
+        document.querySelectorAll('.help').forEach(function (h) {
+          h.textContent = h.getAttribute('data-idle');
+          h.classList.remove('ok');
+        });
+      }
+      if (detected === 'mac' || detected === 'windows') show(detected);
+      if (detected === 'phone') show('mac');
+      document.querySelectorAll('[data-pick]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          picked = true;
+          show(b.getAttribute('data-pick'));
+        });
+      });
+
+      // Copy. Where the browser blocks copying, select the line so the
+      // visitor can copy it with the keyboard.
+      function selectText(el) {
+        var range = document.createRange();
+        range.selectNodeContents(el);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      function copyText(text, el, done, failed) {
+        function legacy() {
+          selectText(el);
+          var ok = false;
+          try { ok = document.execCommand('copy'); } catch (e) {}
+          if (ok) done(); else failed();
+        }
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).then(done, legacy);
+        } else {
+          legacy();
+        }
+      }
+      document.querySelectorAll('[data-copy]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var el = document.getElementById(btn.getAttribute('data-copy'));
+          var help = btn.parentNode.nextElementSibling;
+          var app = btn.getAttribute('data-app');
+          var key = btn.getAttribute('data-key');
+          copyText(el.textContent, el, function () {
+            help.textContent = 'Copied. Now paste it in ' + app + ' and press ' + key + '.';
+            help.classList.add('ok');
+            btn.textContent = 'Copied';
+            setTimeout(function () { btn.textContent = 'Copy'; }, 2000);
+          }, function () {
+            help.classList.remove('ok');
+            help.textContent = 'The line is selected. Press ' + (app === 'Terminal' ? 'Cmd + C' : 'Ctrl + C') + ' to copy it.';
+          });
+        });
+      });
+
+      // Phone: copy the page's own link, to open it later on the computer.
+      // Where copying is blocked, show the address, selected, to copy by hand.
+      var linkBtn = document.getElementById('copy-link');
+      var linkShown = document.getElementById('link-shown');
+      linkBtn.addEventListener('click', function () {
+        var url = location.href.split('#')[0];
+        linkShown.textContent = url;
+        copyText(url, linkShown, function () {
+          linkBtn.textContent = 'Link copied';
+        }, function () {
+          linkShown.hidden = false;
+          selectText(linkShown);
+          linkBtn.textContent = 'Copy the address below';
+        });
+      });
+
+      // The demo: +1 and -1 move both numbers, within 0 to 50.
+      var count = 37;
+      var total = 50;
+      var nums = document.querySelectorAll('[data-count]');
+      var progress = document.getElementById('progress');
+      function draw() {
+        nums.forEach(function (n) { n.textContent = String(count); });
+        progress.textContent = count + ' of ' + total + ' (' + Math.round((count / total) * 100) + '%), counting up, manual';
+      }
+      document.getElementById('demo-inc').addEventListener('click', function () { count = Math.min(total, count + 1); draw(); });
+      document.getElementById('demo-dec').addEventListener('click', function () { count = Math.max(0, count - 1); draw(); });
+    })();
+  </script>
+</body>
+</html>

@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BASE_USER_INI,
   LUA,
@@ -50,6 +50,11 @@ function connectionFile(f: Fixture): { port: number; password: string; revision:
   expect(m, 'live-counter-config.js shape').not.toBeNull();
   return { port: Number(m![1]), password: JSON.parse(m![2]!), revision: JSON.parse(m![3]!) };
 }
+
+// T5 V4: each test runs the real installer with osascript (JXA) steps, which
+// take several seconds when the machine is busy, so vitest's 5 s default
+// timed out under load. The Windows tests use 120 s for the same reason.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 describe.skipIf(process.platform !== 'darwin')('Mac installer (install.sh)', () => {
   it('adds the Live Counter dock to a user.ini without one, leaving every other line alone', async () => {

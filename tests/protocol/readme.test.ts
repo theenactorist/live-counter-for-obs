@@ -7,6 +7,11 @@
 // 2026-09-26 (review item 3, INSTALL-3/5, OBSINT-7): the README ships inside
 // the flat release folder (scripts/package-release.mjs), so it names files
 // at the top of that folder, never `dist/`.
+//
+// T5: the README leads with the one-line install, then the double-click
+// files, what the installer changes, update and uninstall. The old one-time
+// setup is kept as "Install by hand" (PRD AC 32), so the setup.html and
+// password-step checks below now read that section.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -19,10 +24,15 @@ const LOCKED_HEADINGS = [
   '# Live Counter for OBS',
   '## What this is',
   '## Requirements',
-  '## One-time setup',
+  '## Install',
+  '## Install by double-clicking',
+  '## What the installer changes',
   '## Hotkeys',
   '## Daily use',
+  '## Update',
+  '## Uninstall',
   '## If something breaks',
+  '## Install by hand',
   '## If you move or rename the folder',
   '## Moving to another computer',
 ];
@@ -43,9 +53,9 @@ describe('README.md', () => {
     }
   });
 
-  it('One-time setup\'s numbered list starts with "double-click setup.html"', () => {
+  it('Install by hand\'s numbered list starts with "double-click setup.html"', () => {
     const text = readFileSync(README_PATH, 'utf8');
-    const section = text.split('## One-time setup')[1]?.split('\n## ')[0] ?? '';
+    const section = sectionOf(text, '## Install by hand');
     const firstStep = section
       .split('\n')
       .map((line) => line.trim())
@@ -60,7 +70,7 @@ describe('README.md', () => {
   });
 
   it('password step names Show Connect Info, the Live tab\'s Connect card, and Diagnostics as the alternative', () => {
-    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## One-time setup');
+    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## Install by hand');
     expect(section).toContain('Show Connect Info');
     expect(section).toContain('Live tab');
     expect(section).toContain('Connect to OBS');
@@ -73,7 +83,7 @@ describe('README.md', () => {
   // troubleshooting list must say so.
   it('password step and If something breaks say to type the password when Paste does nothing', () => {
     const text = readFileSync(README_PATH, 'utf8');
-    const setup = sectionOf(text, '## One-time setup');
+    const setup = sectionOf(text, '## Install by hand');
     expect(setup).toContain('If Paste does nothing or says it is blocked, type the password');
     const breaks = sectionOf(text, '## If something breaks');
     expect(breaks).toContain('Paste does nothing or says it is blocked');
@@ -135,5 +145,51 @@ describe('README.md', () => {
     const section = text.split('## Moving to another computer')[1] ?? '';
     expect(section).toContain('Export');
     expect(section).toContain('Import');
+  });
+
+  it('Install gives the one-line command for each system and says to quit OBS first', () => {
+    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## Install');
+    expect(section).toMatch(/curl -fsSL https:\/\/\S+\/install\.sh \| bash/);
+    expect(section).toMatch(/irm https:\/\/\S+\/install\.ps1 \| iex/);
+    expect(section).toContain('quit OBS');
+    expect(section).toContain('Add overlay to my scene');
+  });
+
+  it('Install by double-clicking names both files and the one-time Gatekeeper and SmartScreen steps', () => {
+    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## Install by double-clicking');
+    expect(section).toContain('Install Live Counter.command');
+    expect(section).toContain('Install Live Counter.bat');
+    expect(section).toContain('Open Anyway');
+    expect(section).toContain('Run anyway');
+  });
+
+  it('What the installer changes says it keeps backups and never turns authentication off', () => {
+    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## What the installer changes');
+    expect(section).toContain('live-counter-backup');
+    expect(section).toContain('authentication on');
+  });
+
+  it('Hotkeys says the keys come pre-set and that a key used twice fires both', () => {
+    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## Hotkeys');
+    expect(section).toContain('pre-set');
+    expect(section).toContain('fires both');
+  });
+
+  it('Uninstall gives both lines and says the suggested keys come back on a reinstall', () => {
+    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## Uninstall');
+    expect(section).toMatch(/uninstall\.sh \| bash/);
+    expect(section).toMatch(/uninstall\.ps1 \| iex/);
+    expect(section).toContain('suggested keys come back');
+  });
+
+  it('Daily use has the Studio Mode note', () => {
+    const section = sectionOf(readFileSync(README_PATH, 'utf8'), '## Daily use');
+    expect(section).toContain('Studio Mode');
+    expect(section).toContain('next Transition');
+  });
+
+  it('has no em dashes and no dot separators (operator copy rule)', () => {
+    const text = readFileSync(README_PATH, 'utf8');
+    expect(text).not.toMatch(/[\u2014\u00b7\u2022]/);
   });
 });
