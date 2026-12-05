@@ -3205,7 +3205,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-update-session').click();
 
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
-        await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 0.75s');
+        await expect(page.getByTestId('auto-rate')).toHaveText('1 every 0.75 s');
       } finally {
         await mock.close();
       }
@@ -3386,7 +3386,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-start-session').click();
 
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
-        await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 2s');
+        await expect(page.getByTestId('auto-rate')).toHaveText('1 every 2 s');
       } finally {
         await mock.close();
       }
@@ -3836,8 +3836,10 @@ test.describe('dock Setup + Presets views', () => {
         await openDock(page, { port: mock.port }); // devhook default true
         await startSessionViaHook(page, { startValue: 0, finishValue: 100, mode: 'automatic', intervalSeconds: 1 });
 
-        const plus = page.getByTestId('btn-plus');
-        await plus.click(); // manual bump before automation starts ticking (undo entry)
+        // T8: the automatic board has no +1; a jump makes the undo entry.
+        await page.getByTestId('btn-jump').click();
+        await page.getByTestId('jump-input').fill('1');
+        await page.getByTestId('jump-apply').click();
         await expect(page.getByTestId('current-value')).toHaveText('1');
         await expect(page.getByTestId('btn-undo')).toBeEnabled();
 
@@ -3846,7 +3848,7 @@ test.describe('dock Setup + Presets views', () => {
         await page.getByTestId('setup-update-session').click();
 
         await expect(page.getByTestId('tab-live')).toHaveClass(/active/);
-        await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 2s');
+        await expect(page.getByTestId('auto-rate')).toHaveText('1 every 2 s');
         await expect(page.getByTestId('btn-undo')).toBeEnabled();
         await page.getByTestId('btn-undo').click();
         await expect(page.getByTestId('current-value')).toHaveText('0');

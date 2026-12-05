@@ -266,14 +266,6 @@
         border-color: #f2c462;
         padding: 0 14px;
       }
-      .live-empty {
-        padding: 2rem 1rem;
-        color: #a7a8ae;
-        font-size: 1.1rem;
-      }
-      .live-empty button.ctl {
-        margin-top: 0.75rem;
-      }
       /* Task 2.12 — one-card connect flow. Mirrors .settings-row's own
          input/label styling (Diagnostics' Settings section) so the two
          forms that persist through the SAME onSaveSettings path also look
@@ -359,13 +351,6 @@
           center / contain no-repeat;
         mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1 15.5 14.5H.5zM7.1 5.5h1.8v4.6H7.1zm0 5.9h1.8v1.7H7.1z'/%3E%3C/svg%3E")
           center / contain no-repeat;
-      }
-      .current-value {
-        font-size: clamp(2.5rem, 14vw, 5rem);
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-        line-height: 1.1;
-        margin: 0.25rem 0;
       }
       .progress-line {
         color: #a7a8ae;
@@ -964,6 +949,565 @@
         padding: 0.1rem 0;
         border-bottom: 1px solid #26272b;
         word-break: break-word;
+      }
+      /* ---- T8: Live tab body (boards "Live, manual", "Live, automatic",
+         "not connected", "before a count", "count finished", "jump to a
+         number", "in a short dock"). ---- */
+      #app,
+      [data-testid='app-shell'] {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+      }
+      .pane-live:not([hidden]) {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .pane-live > .live-root,
+      .pane-live > .live-empty,
+      .pane-live > .live-restoring {
+        margin: 0;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .live-root {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .live-count-block {
+        padding: 18px 16px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .live-label {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: #a7a8ae;
+        overflow-wrap: anywhere;
+      }
+      .live-count-row {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-width: 0;
+      }
+      .current-value {
+        font: 600 76px/0.95 'Oswald', sans-serif;
+        color: #e9b949;
+        font-variant-numeric: tabular-nums;
+        margin: 0;
+      }
+      .live-of {
+        font-size: 18px;
+        color: #a7a8ae;
+      }
+      .live-of-short {
+        display: none;
+        font-size: 13px;
+        color: #d4d5da;
+      }
+      .live-progress {
+        height: 6px;
+        border-radius: 3px;
+        background: #34353a;
+        overflow: hidden;
+      }
+      .live-progress-fill {
+        height: 100%;
+        background: #e9b949;
+      }
+      .live-chips {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .live-chip {
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: #2b2c31;
+        font-size: 12px;
+        color: #d4d5da;
+      }
+      .live-chip-good {
+        background: #233a2e;
+        color: #8fe0b4;
+      }
+      .live-card {
+        margin: 14px 16px 0;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: #26272b;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .live-card-title {
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .live-card-text {
+        font-size: 13px;
+        color: #a7a8ae;
+      }
+      .live-card-words {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .live-card-good {
+        background: #1f3328;
+        flex-direction: row;
+        gap: 10px;
+        align-items: flex-start;
+      }
+      .live-card-good::before {
+        content: '';
+        flex: none;
+        width: 20px;
+        height: 20px;
+        margin-top: 1px;
+        background: #8fe0b4;
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5 10 17 19 7'/%3E%3C/svg%3E") center / contain no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5 10 17 19 7'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
+      .live-card-good .live-card-title {
+        color: #c9f2da;
+      }
+      .live-card-good .live-card-text {
+        color: #a9ddbf;
+      }
+      .live-controls {
+        padding: 18px 16px 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      button.ctl.live-big {
+        min-height: 104px;
+        border: 0;
+        border-radius: 14px;
+        background: #e9b949;
+        color: #1d1e21;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+      }
+      button.ctl.live-big:disabled {
+        opacity: 1;
+        cursor: default;
+        border: 1px dashed #3a3b41;
+        background: #232428;
+        color: #8b8c92;
+        min-height: 88px;
+      }
+      .live-big-main {
+        font: 700 42px/1 'Instrument Sans', sans-serif;
+      }
+      button.ctl.live-big:disabled .live-big-main {
+        font-size: 36px;
+      }
+      .live-big-sub {
+        font-size: 11px;
+        font-weight: 600;
+        opacity: 0.7;
+      }
+      button.ctl.live-big:disabled .live-big-sub {
+        font-size: 12px;
+        opacity: 1;
+      }
+      button.ctl.live-big-row {
+        min-height: 88px;
+        flex-direction: row;
+        gap: 12px;
+      }
+      .live-big-word {
+        font: 700 28px/1 'Instrument Sans', sans-serif;
+      }
+      .live-icon {
+        width: 26px;
+        height: 26px;
+        background: currentColor;
+        flex: none;
+      }
+      .live-icon-pause {
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='5' width='4' height='14' rx='1'/%3E%3Crect x='14' y='5' width='4' height='14' rx='1'/%3E%3C/svg%3E") center / contain no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='5' width='4' height='14' rx='1'/%3E%3Crect x='14' y='5' width='4' height='14' rx='1'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
+      .live-icon-play {
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 4.5v15l13-7.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 4.5v15l13-7.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
+      .live-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+      button.ctl.live-small {
+        min-height: 52px;
+        min-width: 0;
+        padding: 0 4px;
+        border-radius: 10px;
+        font-size: 15px;
+      }
+      button.ctl.live-small-num {
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .live-speed {
+        display: grid;
+        grid-template-columns: 52px minmax(0, 1fr) 52px;
+        gap: 8px;
+      }
+      button.ctl.live-speed-btn {
+        font-size: 22px;
+      }
+      .live-speed-readout {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        background: #232428;
+      }
+      .live-speed-value {
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .live-speed-label {
+        font-size: 11px;
+        color: #a7a8ae;
+      }
+      .live-hint {
+        margin: 10px 16px 0;
+        font-size: 12px;
+        color: #a7a8ae;
+        min-height: 0;
+      }
+      .live-footer {
+        margin-top: auto;
+        padding: 14px 16px 16px;
+        border-top: 1px solid #2c2d32;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .live-root > .live-footer {
+        margin-top: auto;
+      }
+      button.ctl.live-link {
+        min-height: 44px;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: #d4d5da;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      button.ctl.live-link-warn {
+        color: #f2c462;
+      }
+      button.ctl.live-link-danger {
+        color: #f08a8d;
+      }
+      /* The jump sheet (and the confirm sheets): from the bottom, over a dim
+         backdrop that covers the whole panel. */
+      .sheet-layer {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .sheet-backdrop {
+        position: absolute;
+        inset: 0;
+        background: rgba(10, 10, 12, 0.62);
+      }
+      .sheet {
+        position: relative;
+        max-height: 100%;
+        overflow-y: auto;
+        padding: 20px 16px 16px;
+        border-radius: 16px 16px 0 0;
+        border-top: 1px solid #3a3b41;
+        background: #26272b;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .sheet-title {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .sheet-text {
+        margin: 0;
+        font-size: 14px;
+        color: #d4d5da;
+        overflow-wrap: anywhere;
+      }
+      .sheet-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .sheet-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #a7a8ae;
+      }
+      .sheet-hint,
+      .sheet-preview {
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      input.jump-input {
+        width: 100%;
+        min-height: 64px;
+        padding: 0 14px;
+        border: 2px solid #e9b949;
+        border-radius: 10px;
+        background: #141518;
+        color: #f1f1f3;
+        font: 600 38px/1 'Oswald', sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      .sheet-warn {
+        padding: 10px 12px;
+        border-radius: 9px;
+        background: #3a1e21;
+        color: #f6c9cb;
+        font-size: 13px;
+      }
+      .sheet-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .sheet-actions.sheet-actions-stack {
+        grid-template-columns: 1fr;
+      }
+      button.ctl.sheet-cancel {
+        min-height: 52px;
+        background: #1d1e21;
+      }
+      button.ctl.sheet-go {
+        min-height: 52px;
+        border: 0;
+        background: #e9b949;
+        color: #1d1e21;
+        font-weight: 700;
+      }
+      button.ctl.sheet-go.sheet-danger {
+        background: #c7323a;
+        color: #ffffff;
+      }
+      button.ctl.sheet-start-again {
+        align-self: flex-start;
+      }
+      /* Before a count. */
+      .live-empty {
+        padding: 20px 16px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        color: inherit;
+        font-size: inherit;
+      }
+      .live-idle-title {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      button.ctl.live-start-last {
+        min-height: 100px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 14px;
+        background: #e9b949;
+        color: #1d1e21;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 5px;
+        text-align: left;
+      }
+      .live-start-kicker {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #4a3a10;
+      }
+      .live-start-name {
+        font: 700 22px/1.1 'Instrument Sans', sans-serif;
+        overflow-wrap: anywhere;
+      }
+      .live-start-detail {
+        font-size: 13px;
+        font-weight: 600;
+        color: #3a2c08;
+        overflow-wrap: anywhere;
+      }
+      .live-section-label {
+        margin-top: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: #a7a8ae;
+      }
+      .live-preset-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .live-preset-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 0;
+        border-bottom: 1px solid #2c2d32;
+      }
+      .live-preset-words {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .live-preset-name {
+        font-weight: 700;
+        font-size: 15px;
+        overflow-wrap: anywhere;
+      }
+      .live-preset-detail {
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      button.ctl.btn-outline-gold {
+        min-height: 44px;
+        padding: 0 14px;
+        border: 1px solid #e9b949;
+        border-radius: 9px;
+        background: transparent;
+        color: #e9b949;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      button.ctl.live-new-count {
+        align-self: flex-start;
+        font-size: 14px;
+      }
+      .live-idle-note,
+      .live-idle-foot {
+        margin: 0;
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      .live-idle-foot {
+        margin-top: auto;
+        padding-top: 12px;
+      }
+      .live-empty button.ctl {
+        margin-top: 0;
+      }
+      /* The short dock (board "Live, in a short dock", 300 px tall): the
+         number beside its bar, and +1, -1 and Undo in one row. */
+      @media (max-height: 420px) {
+        .tabs button {
+          min-height: 34px;
+          font-size: 12px;
+        }
+        .status-bar {
+          min-height: 46px;
+          padding: 4px 14px;
+        }
+        .status-bar-text {
+          display: none;
+        }
+        .status-bar-title {
+          font-size: 12px;
+        }
+        .status-bar-dot {
+          width: 8px;
+          height: 8px;
+        }
+        .live-label,
+        .live-chips,
+        .live-of,
+        .live-hint,
+        .live-footer,
+        .live-card,
+        .live-speed,
+        button.ctl.live-jump {
+          display: none;
+        }
+        .live-count-block {
+          padding: 12px 14px 0;
+          display: grid;
+          grid-template-columns: minmax(58px, auto) minmax(0, 1fr);
+          column-gap: 12px;
+          row-gap: 6px;
+          align-items: center;
+        }
+        .live-count-row {
+          display: contents;
+        }
+        .current-value {
+          grid-row: 1 / span 2;
+          font-size: 52px;
+        }
+        .live-of-short {
+          display: block;
+          grid-column: 2;
+          align-self: end;
+        }
+        .live-progress {
+          grid-column: 2;
+          align-self: start;
+        }
+        .live-controls {
+          margin-top: auto;
+          padding: 12px 14px 14px;
+          display: grid;
+          grid-template-columns: 2fr 1fr 1fr;
+          gap: 8px;
+        }
+        .live-grid {
+          display: contents;
+        }
+        button.ctl.live-big,
+        button.ctl.live-big-row,
+        button.ctl.live-big:disabled,
+        button.ctl.live-small {
+          min-height: 64px;
+          border-radius: 12px;
+        }
+        .live-big-main,
+        .live-big-word {
+          font-size: 28px;
+        }
+        .live-big-sub,
+        .live-icon {
+          display: none;
+        }
       }
     </style>
   </head>

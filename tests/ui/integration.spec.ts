@@ -158,7 +158,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       }
 
       await expect(dock.getByTestId('current-value')).toHaveText('10');
-      await expect(dock.getByTestId('action-feedback')).toHaveText('+1 ✓ 10');
+      await expect(dock.getByTestId('action-feedback')).toHaveText('Last: +1 (9 to 10). Undo takes it back.');
     } finally {
       await mock.close();
     }

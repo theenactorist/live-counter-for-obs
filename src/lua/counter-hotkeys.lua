@@ -199,17 +199,42 @@ end
 -- InputSettingsChanged when something in the settings actually differs, and
 -- a bare repeated command string would otherwise silently fail to fire twice
 -- in a row.
-local function send(cmd)
+local function send(cmd, extra)
   ensure_channel()
   if channel_source == nil then return end
-
   send_counter = send_counter + 1
-  local json = '{"app":"live-counter","v":1,"cmd":"' .. cmd .. '","nonce":"' .. os.time() .. '-' .. load_id .. '-' .. send_counter .. '"}'
-
+  local json = '{"app":"live-counter","v":1,"cmd":"' .. cmd .. '","nonce":"' .. os.time() .. '-' .. load_id .. '-' .. send_counter .. '"' .. (extra or '') .. '}'
   local settings = obs.obs_data_create()
   obs.obs_data_set_string(settings, "text", json)
   obs.obs_source_update(channel_source, settings)
   obs.obs_data_release(settings)
+end
+
+-- T8: the key bound to +1, as JSON for the dock's key hint under +1: the
+-- first saved binding, or null when the key was cleared. OBS_KEY_* names are
+-- plain capitals, digits and underscores, so they need no escaping.
+local function inc_binding_json()
+  local arr = obs.obs_hotkey_save(hotkey_ids.lc_inc)
+  local out = "null"
+  if arr ~= nil then
+    if obs.obs_data_array_count(arr) > 0 then
+      local b = obs.obs_data_array_item(arr, 0)
+      local key = obs.obs_data_get_string(b, "key")
+      if key ~= nil and string.match(key, "^OBS_KEY_[A-Z0-9_]+$") then
+        out = '{"key":"' .. key .. '","control":' .. tostring(obs.obs_data_get_bool(b, "control"))
+          .. ',"alt":' .. tostring(obs.obs_data_get_bool(b, "alt"))
+          .. ',"shift":' .. tostring(obs.obs_data_get_bool(b, "shift"))
+          .. ',"command":' .. tostring(obs.obs_data_get_bool(b, "command")) .. '}'
+      end
+      obs.obs_data_release(b)
+    end
+    obs.obs_data_array_release(arr)
+  end
+  return out
+end
+
+local function send_hello()
+  send("hello", ',"keys":{"inc":' .. inc_binding_json() .. '}')
 end
 
 -- T8: older versions left "LiveCounterCommandChannel 2", "3", ... in the
@@ -253,7 +278,7 @@ local function on_collection_ready()
   end
   remove_numbered_copies()
   ensure_channel()
-  send("hello")
+  send_hello()
 end
 
 local function on_frontend_event(event)
@@ -279,7 +304,7 @@ local function on_show_hide(pressed) if pressed then send("showHide") end end
 -- if no hotkey is ever pressed, so the dock can tell "connected, just idle"
 -- apart from "script removed / OBS Scripts reloaded".
 local function hello_beat()
-  send("hello")
+  send_hello()
 end
 
 -- T2: loads the suggested key into every hotkey that has no saved value in

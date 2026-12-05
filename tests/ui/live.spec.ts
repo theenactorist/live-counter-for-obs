@@ -71,6 +71,13 @@ async function startSession(page: Page, cfg: StartCfg): Promise<void> {
   }, cfg);
 }
 
+// T8: on a running count Start again sits inside the Jump sheet (and on the
+// finished footer); open the sheet first when the button is not on screen.
+async function openStartAgain(page: Page): Promise<void> {
+  if ((await page.getByTestId('btn-reset').count()) === 0) await page.getByTestId('btn-jump').click();
+  await page.getByTestId('btn-reset').click();
+}
+
 test.describe('dock Live view', () => {
   test('counting flow: +1 and -1 update value, progress, and feedback', async ({ page }) => {
     const mock = await startMockObs();
@@ -84,13 +91,13 @@ test.describe('dock Live view', () => {
       await plus.click();
 
       await expect(page.getByTestId('current-value')).toHaveText('3');
-      await expect(page.getByTestId('action-feedback')).toHaveText('+1 ✓ 3');
+      await expect(page.getByTestId('action-feedback')).toHaveText('Last: +1 (2 to 3). Undo takes it back.');
       await expect(page.getByTestId('progress-line')).toContainText('3 of 10');
 
       const minus = page.getByTestId('btn-minus');
       await minus.click();
       await expect(page.getByTestId('current-value')).toHaveText('2');
-      await expect(page.getByTestId('action-feedback')).toHaveText(`${MINUS}1 ✓ 2`);
+      await expect(page.getByTestId('action-feedback')).toHaveText(`Last: ${MINUS}1 (3 to 2). Undo takes it back.`);
     } finally {
       await mock.close();
     }
@@ -263,13 +270,13 @@ test.describe('dock Live view', () => {
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
 
       const toggle = page.getByTestId('mode-toggle');
-      await expect(toggle).toHaveText('Switch to Automatic');
+      await expect(toggle).toHaveText('Switch to automatic');
       await toggle.click(); // manual -> automatic
       await expect(page.getByTestId('auto-start')).toBeVisible();
-      await expect(toggle).toHaveText('Switch to Manual');
+      await expect(toggle).toHaveText('Switch to manual');
       await toggle.click(); // automatic -> manual
       await expect(page.getByTestId('auto-start')).toHaveCount(0);
-      await expect(toggle).toHaveText('Switch to Automatic');
+      await expect(toggle).toHaveText('Switch to automatic');
     } finally {
       await mock.close();
     }
@@ -310,14 +317,14 @@ test.describe('dock Live view', () => {
       await openDock(page, { port: mock.port });
       await startSession(page, { startValue: 0, finishValue: 1000, mode: 'automatic', intervalSeconds: 0.5 });
 
-      await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 0.5s');
+      await expect(page.getByTestId('auto-rate')).toHaveText('1 every 0.5 s');
       // T4a V4: the rate shows only here, so the progress line stays short.
       await expect(page.getByTestId('progress-line')).toContainText('counting up, automatic');
       await expect(page.getByTestId('progress-line')).not.toContainText('count every');
       await page.getByTestId('auto-faster').click();
-      await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 0.25s');
+      await expect(page.getByTestId('auto-rate')).toHaveText('1 every 0.25 s');
       await page.getByTestId('auto-slower').click();
-      await expect(page.getByTestId('auto-rate')).toHaveText('1 count every 0.5s');
+      await expect(page.getByTestId('auto-rate')).toHaveText('1 every 0.5 s');
     } finally {
       await mock.close();
     }
@@ -371,7 +378,8 @@ test.describe('dock Live view', () => {
         await page.getByTestId('auto-pause').click({ delay: 150 });
 
         // A lost click leaves the count running with Pause still enabled.
-        await expect(page.getByTestId('auto-pause'), `press ${press} was lost`).toBeDisabled();
+        // T8: one big button that is Pause while counting and Resume after.
+        await expect(page.getByTestId('auto-pause'), `press ${press} was lost`).toHaveCount(0);
         await expect(page.getByTestId('auto-start')).toHaveText('Resume');
         const paused = await readValue(page);
         await page.waitForTimeout(400); // longer than one 0.25s tick
@@ -423,12 +431,12 @@ test.describe('dock Live view', () => {
       await plus.click();
       await expect(page.getByTestId('current-value')).toHaveText('2');
 
-      await page.getByTestId('btn-reset').click();
+      await openStartAgain(page);
       await expect(page.getByTestId('reset-confirm')).toBeVisible();
       await page.getByTestId('reset-no').click();
       await expect(page.getByTestId('current-value')).toHaveText('2');
 
-      await page.getByTestId('btn-reset').click();
+      await openStartAgain(page);
       await page.getByTestId('reset-yes').click();
       await expect(page.getByTestId('current-value')).toHaveText('0');
     } finally {
@@ -858,7 +866,9 @@ test.describe('dock Live view', () => {
       // btn-reverse deliberately excluded (Task 2.10, item 2): it no longer
       // renders at all in manual mode (this session is manual), so it isn't
       // one of this screen's visible controls to size-check here.
-      for (const id of ['btn-plus', 'btn-minus', 'btn-undo', 'btn-jump', 'btn-show-hide', 'btn-reset', 'btn-end']) {
+      // T8: Start again moved into the Jump sheet (and the finished footer),
+      // so it is not one of the running screen's controls.
+      for (const id of ['btn-plus', 'btn-minus', 'btn-undo', 'btn-jump', 'btn-show-hide', 'mode-toggle', 'btn-end']) {
         const locator = page.getByTestId(id);
         await expect(locator).toBeVisible();
         const box = await locator.boundingBox();
@@ -1129,54 +1139,31 @@ test.describe('dock Live view', () => {
     }
   });
 
-  test('hierarchy: Reset and End are visibly smaller (height) than +1, and sit after live-danger-divider', async ({
-    page,
-  }) => {
+  // T8 (board "Live, manual"): End count is a small text link in the footer,
+  // under a divider, well away from +1.
+  test('hierarchy: End count is a footer link, smaller than +1 and after the controls', async ({ page }) => {
     const mock = await startMockObs();
     try {
       await openDock(page, { port: mock.port });
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
 
       const plusBox = await page.getByTestId('btn-plus').boundingBox();
-      const resetBox = await page.getByTestId('btn-reset').boundingBox();
       const endBox = await page.getByTestId('btn-end').boundingBox();
       expect(plusBox).not.toBeNull();
-      expect(resetBox).not.toBeNull();
       expect(endBox).not.toBeNull();
-
-      expect(resetBox!.height).toBeLessThan(plusBox!.height);
       expect(endBox!.height).toBeLessThan(plusBox!.height);
+      expect(endBox!.y).toBeGreaterThan(plusBox!.y + plusBox!.height);
 
-      const divider = page.getByTestId('live-danger-divider');
-      await expect(divider).toBeAttached();
-      await expect(divider).toHaveAttribute('aria-hidden', 'true');
-
-      const positions = await page.evaluate(() => {
-        const showHide = document.querySelector('[data-testid="btn-show-hide"]')!;
-        const divider = document.querySelector('[data-testid="live-danger-divider"]')!;
-        const reset = document.querySelector('[data-testid="btn-reset"]')!;
+      const inFooter = await page.evaluate(() => {
         const end = document.querySelector('[data-testid="btn-end"]')!;
-        return {
-          // divider comes after the utility group (btn-show-hide)...
-          dividerAfterShowHide: Boolean(showHide.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING),
-          // ...and before the destructive group (btn-reset, btn-end).
-          resetAfterDivider: Boolean(divider.compareDocumentPosition(reset) & Node.DOCUMENT_POSITION_FOLLOWING),
-          endAfterDivider: Boolean(divider.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING),
-        };
+        const footer = end.closest('.live-footer');
+        return footer !== null && getComputedStyle(footer).borderTopStyle === 'solid';
       });
-      expect(positions.dividerAfterShowHide).toBe(true);
-      expect(positions.resetAfterDivider).toBe(true);
-      expect(positions.endAfterDivider).toBe(true);
+      expect(inFooter).toBe(true);
     } finally {
       await mock.close();
     }
   });
-
-  // --- Task 2.12: one-card connect flow -----------------------------------
-  // Driver (operator feedback after testing in real OBS): "that's a lot of
-  // steps to copy password, paste, connect websocket server, going to
-  // diagnostics etc" — the Connect card collapses that to one paste + two
-  // clicks (Connect, then Add overlay).
 
   test('connect-card: visible while not identified, gone once identified', async ({ page }) => {
     const mock = await startMockObs();
@@ -1539,7 +1526,9 @@ test.describe('dock Live view', () => {
     }
   });
 
-  test('Jump guard: apply is intercepted while armed, then proceeding actually applies the jump', async ({ page }) => {
+  // T8: the Jump sheet is its own confirmation. On air it names what
+  // viewers will see change, and Jump applies with no second confirm.
+  test('Jump sheet on air: names the change for viewers, then applies with no extra confirm', async ({ page }) => {
     const mock = await startMockObs({
       inputs: [{ inputName: OVERLAY_INPUT_NAME, inputKind: 'browser_source', inputSettings: { url: OVERLAY_URL } }],
     });
@@ -1552,18 +1541,37 @@ test.describe('dock Live view', () => {
       await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
       await page.getByTestId('btn-jump').click();
+      await expect(page.getByTestId('jump-sheet')).toBeVisible();
       await page.getByTestId('jump-input').fill('4');
+      await expect(page.getByTestId('jump-preview')).toHaveText('0 → 4');
+      await expect(page.getByTestId('jump-on-air')).toHaveText('On air: viewers will see 0 change to 4.');
+      await expect(page.getByTestId('jump-apply')).toHaveText('Jump to 4');
       await page.getByTestId('jump-apply').click();
 
-      const confirm = page.getByTestId('live-safety-confirm');
-      await expect(confirm).toBeVisible();
-      await expect(page.getByTestId('current-value')).toHaveText('0'); // not applied yet
-      await expect(page.getByTestId('jump-input')).toBeVisible(); // the jump box stays open underneath
+      await expect(page.getByTestId('live-safety-confirm')).toHaveCount(0);
+      await expect(page.getByTestId('current-value')).toHaveText('4');
+      await expect(page.getByTestId('jump-sheet')).toHaveCount(0);
+    } finally {
+      await mock.close();
+    }
+  });
 
-      await page.getByTestId('safety-proceed').click();
-      await expect(confirm).toHaveCount(0);
-      await expect(page.getByTestId('current-value')).toHaveText('4'); // the pending jump actually ran
-      await expect(page.getByTestId('jump-input')).toHaveCount(0); // and closed the jump box, as usual
+  test('Jump sheet off air: no on-air line; the backdrop and Cancel close it unchanged', async ({ page }) => {
+    const mock = await startMockObs();
+    mock.setStudioMode(true);
+    try {
+      await openDock(page, { port: mock.port });
+      await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
+      await page.getByTestId('btn-jump').click();
+      await page.getByTestId('jump-input').fill('6');
+      await expect(page.getByTestId('jump-on-air')).toHaveCount(0);
+      await page.getByTestId('jump-cancel').click();
+      await expect(page.getByTestId('jump-sheet')).toHaveCount(0);
+      await expect(page.getByTestId('current-value')).toHaveText('0');
+
+      await page.getByTestId('btn-jump').click();
+      await page.locator('.sheet-backdrop').click({ position: { x: 10, y: 10 } });
+      await expect(page.getByTestId('jump-sheet')).toHaveCount(0);
     } finally {
       await mock.close();
     }
@@ -1589,7 +1597,7 @@ test.describe('dock Live view', () => {
       const safetyConfirm = page.getByTestId('live-safety-confirm');
       const resetConfirm = page.getByTestId('reset-confirm');
 
-      await page.getByTestId('btn-reset').click();
+      await openStartAgain(page);
       await expect(safetyConfirm).toBeVisible();
       await expect(resetConfirm).toHaveCount(0); // not yet — safety comes first
       await expect(page.getByTestId('current-value')).toHaveText('2');
@@ -1604,7 +1612,7 @@ test.describe('dock Live view', () => {
 
       // Acknowledged now — a second Reset this session skips straight to the
       // reset confirm, no safety confirm in between.
-      await page.getByTestId('btn-reset').click();
+      await openStartAgain(page);
       await expect(safetyConfirm).toHaveCount(0);
       await expect(resetConfirm).toBeVisible();
       await page.getByTestId('reset-yes').click();
@@ -1639,7 +1647,7 @@ test.describe('dock Live view', () => {
       await expect(confirm).toHaveCount(0);
       await expect(showHide).toHaveText('Hide');
 
-      await page.getByTestId('btn-reset').click();
+      await openStartAgain(page);
       await expect(confirm).toHaveCount(0);
       await expect(page.getByTestId('reset-confirm')).toBeVisible(); // Reset's OWN confirm still applies
       await page.getByTestId('reset-no').click();
@@ -1752,15 +1760,14 @@ test.describe('dock Live view', () => {
       mock.setSourceActive(OVERLAY_INPUT_NAME, { active: true });
       await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
 
-      // Open the safety confirm via Jump, but never resolve it — End the
-      // session (the unguarded action) while it's still pending.
-      await page.getByTestId('btn-jump').click();
-      await page.getByTestId('jump-input').fill('7');
-      await page.getByTestId('jump-apply').click();
+      // Open the safety confirm via Show (Jump no longer asks: its sheet is
+      // the confirmation), but never resolve it — End the session (the
+      // unguarded action) while it's still pending.
+      await page.getByTestId('btn-show-hide').click(); // Hide
+      await page.getByTestId('btn-show-hide').click(); // Show: guarded
 
       const confirm = page.getByTestId('live-safety-confirm');
       await expect(confirm).toBeVisible();
-      await expect(page.getByTestId('current-value')).toHaveText('0'); // not applied yet
 
       await page.getByTestId('btn-end').click();
       await page.getByTestId('end-keep').click();
@@ -1774,7 +1781,7 @@ test.describe('dock Live view', () => {
       await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
       await expect(chip).toHaveText('ON AIR', { timeout: 3000 });
       await expect(confirm).toHaveCount(0); // no unprompted re-appearance
-      await expect(page.getByTestId('current-value')).toHaveText('0'); // session A's jump never replayed
+      await expect(page.getByTestId('btn-show-hide')).toHaveText('Hide'); // session A's Show never replayed
 
       // The ack was not silently granted either — a guarded action in
       // session B still requires its own confirmation.

@@ -82,7 +82,10 @@ describe('counter-hotkeys.lua', () => {
     it('applies a default only when the collection has no saved value (a cleared key stays cleared)', () => {
       expect(code).toContain('if not obs.obs_data_has_user_value(settings, entry.setting) then');
       // An empty-array test would bring a cleared key back on every launch.
-      expect(code).not.toMatch(/obs_data_array_count/);
+      // (T8: the hello's key report counts the +1 array, which is fine; the
+      // rule is about the defaults, so it is checked there.)
+      const defaults = code.slice(code.indexOf('local function apply_default_keys('), code.indexOf('function script_description('));
+      expect(defaults).not.toMatch(/obs_data_array_count/);
     });
 
     it('applies the defaults after the saved bindings load, and logs the count', () => {
@@ -139,6 +142,24 @@ describe('counter-hotkeys.lua', () => {
       expect(body).toContain('obs.obs_get_source_by_name(CHANNEL_NAME .. " " .. n)');
       expect(body).toContain('obs.obs_source_remove(copy)');
       expect(body).toContain('obs.obs_source_release(copy)');
+    });
+  });
+  // T8: the hello reports the key bound to +1 for the dock's key hint.
+  describe('hello reports the +1 key (T8)', () => {
+    it('sends the first saved lc_inc binding, or null when cleared', () => {
+      expect(code).toContain('obs.obs_hotkey_save(hotkey_ids.lc_inc)');
+      expect(code).toContain(`send("hello", ',"keys":{"inc":' .. inc_binding_json() .. '}')`);
+      expect(code).toMatch(/local out = "null"/);
+    });
+
+    it('declares every local function before the first use (Lua locals are not hoisted)', () => {
+      const declared = new Map<string, number>();
+      for (const m of code.matchAll(/local function (\w+)\(/g)) declared.set(m[1]!, m.index!);
+      for (const [name, at] of declared) {
+        const firstCall = code.search(new RegExp(`(?<!function )\\b${name}\\(`));
+        if (firstCall === -1) continue; // passed as a value, never called by name
+        expect(firstCall, `${name} is used before it is declared`).toBeGreaterThan(at);
+      }
     });
   });
 });

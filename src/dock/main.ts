@@ -30,12 +30,15 @@ import {
 } from './diagnostics.js';
 import { LiveStatusTracker, liveSafetyArmed } from './live-status.js';
 import type { SessionConfig } from '../engine/counter.js';
-import type { StyleConfig, AnimationConfig } from '../engine/types.js';
+import type { StyleConfig, AnimationConfig, Preset } from '../engine/types.js';
 import { DEFAULT_STYLE } from '../shared/default-style.js';
 import { CONNECTION_GRACE_MS } from './connection-grace.js';
 import { installClipboardKeyboardHandler } from './clipboard-keys.js';
 import { installHotkeyBridge } from './hotkey-bridge.js';
 import { resolveInstallerConfig, panelSettings } from './installer-config.js';
+import { detectPlatform, plusHint } from './key-hint.js';
+import { startPresetSession } from './start-preset.js';
+import type { BridgeKeyBinding } from '../shared/bridge-contract.js';
 
 // Task 3.2 — General | Inputs | Ui | InputActiveStateChanged |
 // InputShowStateChanged (394249). `Ui` is needed for StudioModeStateChanged
@@ -258,6 +261,11 @@ function main(): void {
 
   const params = new URLSearchParams(location.search);
   const devhook = params.has('devhook');
+  // T8: which system's key words the +1 hint uses (`?platform=` is a test
+  // seam), and the +1 binding the hotkey script last reported (undefined:
+  // none reported yet, so the hint shows the installer default).
+  const platform = detectPlatform(params.get('platform'), navigator.userAgent);
+  let reportedPlusKey: BridgeKeyBinding | null | undefined = undefined;
   const portOverride = params.get('wsPort');
   // Test seam (fix round 1, Task 2.5 review): lets Playwright shrink the
   // "overlay not rendering" banner's silence threshold instead of waiting
@@ -548,8 +556,16 @@ function main(): void {
         return controller.dispatch(cmd);
       },
       log: (event, detail) => storage.log(event, detail),
-      onBridgeSeen: () => {
+      onBridgeSeen: (payload) => {
         bridgeLastSeenAt = Date.now();
+        // T8: the script's hello names the key bound to +1.
+        if (payload.keys !== undefined) {
+          const next = payload.keys.inc;
+          if (JSON.stringify(next) !== JSON.stringify(reportedPlusKey)) {
+            reportedPlusKey = next;
+            liveHandle?.refresh();
+          }
+        }
       },
     });
 
@@ -674,6 +690,12 @@ function main(): void {
       initialSettings: connectSettings,
       onSaveSettings,
       liveStatus: bootedLiveStatus,
+      // T8: the Live tab's key hint, before-a-count presets and links.
+      plusKeyHint: (): string | null => plusHint(reportedPlusKey, platform),
+      openStatus: (): void => tabs.activate('diagnostics'),
+      openSetup: (): void => tabs.activate('setup'),
+      loadPresets: async () => (await storage.loadPresets()).value ?? [],
+      startPreset: (preset: Preset): void => startPresetSession(controller, preset),
     };
     liveHandle = mountLiveView(shell.panes.live, controller, bus, liveOpts);
 

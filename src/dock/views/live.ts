@@ -38,9 +38,10 @@
 // is written via `textContent`/`.value`, never `innerHTML`, so this view
 // never becomes an injection point even once preset titles start flowing
 // through `session.presetId`-adjacent UI later.
-import type { Session, Command } from '../../engine/types.js';
+import type { Session, Command, Preset } from '../../engine/types.js';
 import { rangeOf } from '../../engine/types.js';
-import { progressLabel, formatValue } from '../../engine/format.js';
+import { progressLabel, formatValue, progressPercent } from '../../engine/format.js';
+import { splitTemplate } from '../../shared/template-content.js';
 import type { SessionController, ControllerState } from '../controller.js';
 import type { Bus, BusMessage } from '../../protocol/bus.js';
 import { generateNonce } from '../../protocol/bus.js';
@@ -70,6 +71,8 @@ import { el, button, captureFocus, restoreFocus, parsePort, DEFAULT_WS_PORT } fr
 
 export interface LiveViewHandle {
   destroy(): void;
+  /** T8: repaint now (main.ts calls it when the reported +1 key changes). */
+  refresh(): void;
 }
 
 // How long the "overlay not rendering" banner waits without a hello/
@@ -191,6 +194,20 @@ export interface MountLiveViewOptions {
    * at all) — main.ts always passes one in production.
    */
   liveStatus?: LiveStatusTracker;
+  /**
+   * T8: the words under +1 naming its key ("Ctrl Option ="), from what the
+   * hotkey script reports, or the system's default. `null`: show nothing
+   * (the key was cleared). Omitted: no hint.
+   */
+  plusKeyHint?: () => string | null;
+  /** T8: opens the Status tab (the not-connected board's What to check). */
+  openStatus?: () => void;
+  /** T8: the saved presets, for the before-a-count board. */
+  loadPresets?: () => Promise<Preset[]>;
+  /** T8: starts a preset (the before-a-count board's Start buttons). */
+  startPreset?: (preset: Preset) => void;
+  /** T8: opens Setup for a new count (+ New count). */
+  openSetup?: () => void;
 }
 
 // 2026-09-25 review, item 8: true when the only thing that moved between the
@@ -451,6 +468,8 @@ export function mountLiveView(
     const sessionIdentityChanged = state.sessionEpoch !== lastSeenSessionEpoch;
     const sessionEnded = sessionWasActive && !sessionIsActiveNow;
     if (sessionIdentityChanged || sessionEnded) resetSafetyState();
+    if (state.session?.presetId) lastPresetId = state.session.presetId;
+    if (sessionEnded) loadIdlePresets();
     lastSeenSessionEpoch = state.sessionEpoch;
     sessionWasActive = sessionIsActiveNow;
 
@@ -550,9 +569,79 @@ export function mountLiveView(
     return wrap;
   }
 
+  // T8 (board "Live, before a count"): the last used preset as one big
+  // Start, the other presets each with Start, and + New count. The presets
+  // load once per mount and again whenever a count ends.
+  let idlePresets: Preset[] | null = null;
+  let idlePresetsLoading = false;
+  let lastPresetId: string | null = controller.getState().session?.presetId ?? null;
+  function loadIdlePresets(): void {
+    if (opts.loadPresets === undefined || idlePresetsLoading) return;
+    idlePresetsLoading = true;
+    void opts.loadPresets().then(
+      (list) => {
+        idlePresetsLoading = false;
+        if (destroyed) return;
+        idlePresets = list;
+        if (controller.getState().session === null) render();
+      },
+      () => {
+        idlePresetsLoading = false;
+      },
+    );
+  }
+
+  function presetSummary(p: Preset): string {
+    const words = splitTemplate(p.template);
+    const label = `${words.before}${words.after}`.replace(/\s+/g, ' ').trim();
+    const range = `${p.startValue} to ${p.finishValue}, ${p.mode}`;
+    return label === '' ? range : `${label}, ${range}`;
+  }
+
+  function renderIdlePresets(wrap: HTMLElement): void {
+    wrap.appendChild(el('h2', { class: 'live-idle-title' }, 'Start a count'));
+    const list = idlePresets ?? [];
+    if (list.length > 0) {
+      // Last used: the preset this panel last ran, else the most recently
+      // saved one (there is no stored "last used" yet; T8 Q).
+      const known = lastPresetId === null ? undefined : list.find((p) => p.id === lastPresetId);
+      const first = known ?? [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
+      const big = button('live-start-last', '', { extraClass: 'live-start-last' });
+      big.appendChild(el('span', { class: 'live-start-kicker' }, known ? 'LAST USED' : 'MOST RECENT'));
+      big.appendChild(el('span', { class: 'live-start-name' }, `Start ${first.title}`));
+      big.appendChild(el('span', { class: 'live-start-detail' }, presetSummary(first)));
+      big.addEventListener('click', () => opts.startPreset?.(first));
+      wrap.appendChild(big);
+
+      const others = list.filter((p) => p.id !== first.id);
+      if (others.length > 0) {
+        wrap.appendChild(el('span', { class: 'live-section-label' }, 'OTHER PRESETS'));
+        const ul = el('ul', { class: 'live-preset-list' });
+        for (const p of others) {
+          const li = el('li', { 'data-testid': 'live-preset-row', class: 'live-preset-row' });
+          const words = el('div', { class: 'live-preset-words' });
+          words.appendChild(el('span', { class: 'live-preset-name' }, p.title));
+          words.appendChild(el('span', { class: 'live-preset-detail' }, `${p.startValue} to ${p.finishValue}, ${p.mode}`));
+          li.appendChild(words);
+          const start = button('live-preset-start', 'Start', { extraClass: 'btn-outline-gold' });
+          start.addEventListener('click', () => opts.startPreset?.(p));
+          li.appendChild(start);
+          ul.appendChild(li);
+        }
+        wrap.appendChild(ul);
+      }
+    } else if (idlePresets !== null) {
+      wrap.appendChild(el('p', { class: 'live-idle-note' }, 'No presets yet. Make a count in Setup, then save it as a preset.'));
+    }
+    const create = button('live-new-count', '+ New count', { extraClass: 'live-new-count' });
+    create.addEventListener('click', () => opts.openSetup?.());
+    wrap.appendChild(create);
+  }
+
   function renderLiveEmpty(): HTMLElement {
     const wrap = el('div', { 'data-testid': 'live-empty', class: 'live-empty' });
-    wrap.appendChild(el('div', {}, 'No active session. Create one in Setup.'));
+    if (idlePresets === null) loadIdlePresets();
+    renderIdlePresets(wrap);
 
     // Task 2.12 — mirrors Diagnostics' add-overlay button here so the "one
     // paste + two clicks" flow never requires a trip to the Diagnostics tab:
@@ -567,6 +656,7 @@ export function mountLiveView(
       // click is about to do, and neither can promise an addition when an
       // overlay already exists.
       const state = addOverlayButtonState(client);
+      wrap.appendChild(el('span', { class: 'live-section-label' }, 'OVERLAY'));
       const btn = button('live-add-overlay', state.label, { disabled: state.disabled });
       btn.addEventListener('click', () => {
         addOverlayUi.confirmText = null;
@@ -649,6 +739,7 @@ export function mountLiveView(
       }
     }
 
+    wrap.appendChild(el('p', { class: 'live-idle-foot' }, 'If viewers can see the overlay, Live Counter asks before it starts.'));
     return wrap;
   }
 
@@ -1021,99 +1112,188 @@ export function mountLiveView(
     );
   }
 
+  // T8: the jump sheet's preview line. Kept under its old testid; the
+  // sheet itself also names the change in plain words when on air.
   function jumpPreviewText(session: Session): string {
     const parsed = parseJumpValue(ui.jumpValue);
     return `${session.currentValue} → ${parsed !== null ? String(parsed) : '–'}`;
   }
 
+  // T8: what the count is for, from the preset's words without {count}
+  // ("HALLELUJAH × {count}" reads "HALLELUJAH ×"). Empty for a number-only
+  // count, and then the line is left out.
+  function labelFor(state: ControllerState): string {
+    const { before, after } = splitTemplate(state.presentation?.template ?? null);
+    return `${before}${after}`.replace(/\s+/g, ' ').trim();
+  }
+
+  function progressFillPct(session: Session): number {
+    return progressPercent(session);
+  }
+
+  // T8: the line under the controls (boards: "Last: +1 (36 to 37). Undo
+  // takes it back." / "Press +1 in time with the room."). It keeps the old
+  // `action-feedback` testid, which named the last action the same way.
+  function lastLineText(session: Session, state: ControllerState): string {
+    const last = state.lastAction;
+    if (last !== null) {
+      const v = last.value;
+      switch (last.label) {
+        case '+1':
+          return `Last: +1 (${v - 1} to ${v}). Undo takes it back.`;
+        case '−1':
+          return `Last: −1 (${v + 1} to ${v}). Undo takes it back.`;
+        case 'Undo':
+          return `Undone. The count is ${v}.`;
+        case 'Jump':
+          return `Last: jumped to ${v}. Undo takes it back.`;
+        case 'Reset':
+          return `Started again at ${v}.`;
+        default:
+          break;
+      }
+    }
+    if (session.mode === 'manual') return 'Press +1 in time with the room.';
+    if (session.status === 'running') return `Counts 1 every ${rateText(session.intervalSeconds)}. Put the scene in Program to go on air.`;
+    if (session.status === 'paused') return `Paused at ${session.currentValue}. Press Resume to carry on.`;
+    if (session.status === 'complete') return `Finished at ${session.currentValue}.`;
+    return 'Press Start to begin counting.';
+  }
+
+  function rateText(seconds: number): string {
+    return `${Number.isInteger(seconds) ? seconds : Number(seconds.toFixed(2))} s`;
+  }
+
   function renderLive(session: Session, state: ControllerState): HTMLElement {
-    const root = el('div', { 'data-testid': 'live-root' });
+    const root = el('div', { 'data-testid': 'live-root', class: 'live-root', 'data-mode': session.mode });
     const { lo, hi } = rangeOf(session);
+    const finished = session.status === 'complete' || (session.mode === 'manual' && session.currentValue === session.finishValue);
+    root.dataset.finished = finished ? 'true' : 'false';
 
-    root.appendChild(el('div', { 'data-testid': 'current-value', class: 'current-value' }, formatValue(session.currentValue)));
-
-    // T4a V4: no rate here; the automatic controls show it on its own line
-    // (`auto-rate`), so this line fits the 300 px dock in both modes.
-    root.appendChild(el('div', { 'data-testid': 'progress-line', class: 'progress-line' }, progressLabel(session)));
-
-    root.appendChild(
-      el(
-        'div',
-        { 'data-testid': 'action-feedback', class: 'action-feedback' },
-        state.lastAction ? `${state.lastAction.label} ✓ ${state.lastAction.value}` : '',
-      ),
+    // Count block: label, the big number, "of 50", the bar, the chips.
+    const block = el('div', { class: 'live-count-block' });
+    const label = labelFor(state);
+    if (label !== '') block.appendChild(el('span', { 'data-testid': 'live-label', class: 'live-label' }, label));
+    const row = el('div', { class: 'live-count-row' });
+    row.appendChild(el('span', { 'data-testid': 'current-value', class: 'current-value' }, formatValue(session.currentValue)));
+    row.appendChild(el('span', { 'data-testid': 'live-of', class: 'live-of' }, `of ${formatValue(session.finishValue)}`));
+    // The short dock's one line under the number ("of 50, manual").
+    row.appendChild(
+      el('span', { 'data-testid': 'live-of-short', class: 'live-of-short' }, `of ${formatValue(session.finishValue)}, ${session.mode}`),
     );
+    block.appendChild(row);
+    const track = el('div', { class: 'live-progress', 'aria-hidden': 'true' });
+    const fill = el('div', { 'data-testid': 'live-progress-fill', class: 'live-progress-fill' });
+    fill.style.width = `${progressFillPct(session)}%`;
+    track.appendChild(fill);
+    block.appendChild(track);
+    const chips = el('div', { class: 'live-chips' });
+    chips.appendChild(el('span', { 'data-testid': 'chip-direction', class: 'live-chip' }, session.direction === 'up' ? 'Counting up' : 'Counting down'));
+    chips.appendChild(el('span', { 'data-testid': 'chip-mode', class: 'live-chip' }, session.mode === 'manual' ? 'Manual' : 'Automatic'));
+    if (finished) {
+      chips.appendChild(el('span', { 'data-testid': 'chip-state', class: 'live-chip live-chip-good' }, 'Finished'));
+    } else if (session.mode === 'automatic' && session.status === 'running') {
+      chips.appendChild(el('span', { 'data-testid': 'chip-state', class: 'live-chip live-chip-good' }, 'Running'));
+    } else if (session.mode === 'automatic' && session.status === 'paused') {
+      chips.appendChild(el('span', { 'data-testid': 'chip-state', class: 'live-chip' }, 'Paused'));
+    }
+    block.appendChild(chips);
+    // The old one-line summary, for screen readers and every check that
+    // reads it ("12 of 50 (24%), counting up, manual").
+    block.appendChild(el('div', { 'data-testid': 'progress-line', class: 'sr-only' }, progressLabel(session)));
+    root.appendChild(block);
 
-    // Task 2.10 (PRD §9, AC 23): the exact operator-facing hierarchy is
-    // readout -> +1/-1 (dominant primary pair) -> secondary row (Undo, Jump)
-    // -> [jump box / reset+end confirm boxes, near what triggered them] ->
-    // mode toggle -> automatic cluster (auto mode only; also owns Reverse —
-    // see item 2 below) -> Show/Hide -> a decorative divider -> Reset/End
-    // (small, muted, visibly less prominent than +1). Previously every
-    // control from -1 through End sat in one flat `.btn-row`, so a manual
-    // operator's most-frequent action (+1) had no more visual weight than
-    // the rarely-touched End button next to it.
-    root.appendChild(renderPrimaryControls(session, lo, hi));
-    root.appendChild(renderSecondaryControls(session));
+    if (offlineNow()) root.appendChild(renderOfflineCard());
+    if (finished) root.appendChild(renderFinishedCard(session));
 
-    if (ui.jumpOpen) root.appendChild(renderJumpBox(session, lo, hi));
+    const controls = el('div', { class: 'live-controls' });
+    if (session.mode === 'automatic') {
+      renderAutoControls(controls, session);
+    } else {
+      renderManualControls(controls, session, lo, hi, finished);
+    }
+    root.appendChild(controls);
 
-    root.appendChild(renderModeToggle(session));
+    root.appendChild(el('p', { 'data-testid': 'action-feedback', class: 'live-hint' }, lastLineText(session, state)));
 
-    // Reverse only makes sense once the engine itself is driving the count
-    // (controller clarification, item 2): a manual operator just clicks
-    // +1/-1 directly, so btn-reverse renders ONLY here, inside the
-    // automatic-only cluster — absent from the DOM entirely in manual mode,
-    // not merely CSS-hidden, so toBeVisible()/count() assertions stay
-    // unambiguous. Engine capability (the `reverse` command itself) is
-    // untouched; only this view's rendering condition changed.
-    if (session.mode === 'automatic') root.appendChild(renderAutoCluster(session));
+    root.appendChild(renderLiveFooter(session, finished));
 
-    // Decorative only — the divider separates the utility controls above
-    // from the destructive pair below, so it carries no information a
-    // screen-reader user needs (the buttons either side already announce
-    // their own names).
-    root.appendChild(el('div', { 'data-testid': 'live-danger-divider', 'aria-hidden': 'true', class: 'live-danger-divider' }));
-    root.appendChild(renderDangerControls());
-
+    if (ui.jumpOpen) root.appendChild(renderJumpSheet(session, lo, hi));
     if (ui.resetConfirmOpen) root.appendChild(renderResetConfirm());
     if (ui.endConfirmOpen) root.appendChild(renderEndConfirm());
-    // Task 3.3 — independent of jumpOpen/resetConfirmOpen/endConfirmOpen: a
-    // guarded Jump keeps the jump box open underneath this (both render
-    // together, the operator sees exactly what they're about to do); a
-    // guarded Reset shows this FIRST, then its own reset-confirm once
-    // acknowledged (see guardLiveSafety's Reset pending action).
     if (ui.safetyConfirmOpen) root.appendChild(renderSafetyConfirm());
 
     return root;
   }
 
-  function renderPrimaryControls(session: Session, lo: number, hi: number): HTMLElement {
-    const row = el('div', { class: 'primary-row' });
-
-    // DOM order matters here (controller clarification, item 3): +1 first,
-    // so it is both the visually dominant button (see the CSS classes below)
-    // AND the first stop for keyboard/screen-reader navigation — the
-    // opposite of the original -1-first layout.
-    const plus = button('btn-plus', '+1', { disabled: session.currentValue === hi, extraClass: 'ctl-primary ctl-primary-dominant' });
-    plus.addEventListener('click', () => dispatch({ type: 'increment', nonce: generateNonce() }));
-    row.appendChild(plus);
-
-    const minus = button('btn-minus', '−1', { disabled: session.currentValue === lo, extraClass: 'ctl-primary' });
-    minus.addEventListener('click', () => dispatch({ type: 'decrement', nonce: generateNonce() }));
-    row.appendChild(minus);
-
-    return row;
+  // T8 (board "Live, not connected to OBS"): counting goes on through the
+  // local bus, so the overlay still gets each count (checked in real OBS,
+  // see the T8 report).
+  function renderOfflineCard(): HTMLElement {
+    const card = el('div', { 'data-testid': 'live-offline-card', class: 'live-card' });
+    card.appendChild(el('span', { class: 'live-card-title' }, 'Counting still works.'));
+    card.appendChild(
+      el('span', { class: 'live-card-text' }, 'The overlay still gets each count. The ON AIR light comes back when OBS is connected again.'),
+    );
+    return card;
   }
 
-  function renderSecondaryControls(session: Session): HTMLElement {
-    const row = el('div', { class: 'btn-row' });
+  // T8 (board "Live, count finished").
+  function renderFinishedCard(session: Session): HTMLElement {
+    const card = el('div', { 'data-testid': 'live-finished-card', class: 'live-card live-card-good' });
+    const words = el('div', { class: 'live-card-words' });
+    words.appendChild(el('span', { class: 'live-card-title' }, `Reached ${session.finishValue}`));
+    const completion = session.completion;
+    const what =
+      completion.kind === 'hide'
+        ? 'It hides from the screen by itself.'
+        : completion.kind === 'holdThenHide'
+          ? `It stays on screen for ${completion.seconds ?? 0} s, then hides.`
+          : 'It stays on screen until you hide it.';
+    words.appendChild(
+      el('span', { class: 'live-card-text' }, `${what} You can change this in Setup, under When it reaches ${session.finishValue}.`),
+    );
+    card.appendChild(words);
+    return card;
+  }
 
-    const undo = button('btn-undo', 'Undo', { disabled: session.undoStack.length === 0 });
+  // The +1 key hint (T8 part 3): the key OBS really has for +1 when the
+  // script reports it, else the system's default; nothing when the key was
+  // cleared, or while OBS is not connected (the keys travel over the OBS
+  // connection, so a hint then would promise something that cannot work).
+  function plusKeyHint(): string | null {
+    if (offlineNow()) return null;
+    const hint = opts.plusKeyHint?.();
+    return hint === undefined ? null : hint;
+  }
+
+  function renderManualControls(controls: HTMLElement, session: Session, lo: number, hi: number, finished: boolean): void {
+    const atTop = session.currentValue === hi;
+    const plus = button('btn-plus', '', { disabled: atTop, extraClass: 'live-big' });
+    plus.setAttribute('aria-label', finished ? 'Add one, not available at the finish' : 'Add one');
+    plus.appendChild(el('span', { class: 'live-big-main' }, '+1'));
+    const hint = finished ? `Finished at ${session.finishValue}` : plusKeyHint();
+    if (hint) plus.appendChild(el('span', { 'data-testid': 'plus-key-hint', class: 'live-big-sub' }, hint));
+    plus.addEventListener('click', () => dispatch({ type: 'increment', nonce: generateNonce() }));
+    controls.appendChild(plus);
+
+    const grid = el('div', { class: 'live-grid' });
+    const minus = button('btn-minus', '−1', { disabled: session.currentValue === lo, extraClass: 'live-small live-small-num' });
+    minus.addEventListener('click', () => dispatch({ type: 'decrement', nonce: generateNonce() }));
+    grid.appendChild(minus);
+    grid.appendChild(renderUndoButton(session));
+    grid.appendChild(renderJumpButton());
+    controls.appendChild(grid);
+  }
+
+  function renderUndoButton(session: Session): HTMLButtonElement {
+    const undo = button('btn-undo', 'Undo', { disabled: session.undoStack.length === 0, extraClass: 'live-small' });
     undo.addEventListener('click', () => dispatch({ type: 'undo', nonce: generateNonce() }));
-    row.appendChild(undo);
+    return undo;
+  }
 
-    const jump = button('btn-jump', 'Jump');
+  function renderJumpButton(): HTMLButtonElement {
+    const jump = button('btn-jump', 'Jump to', { extraClass: 'live-small live-jump' });
     jump.addEventListener('click', () => {
       ui.jumpOpen = !ui.jumpOpen;
       ui.jumpValue = '';
@@ -1123,35 +1303,91 @@ export function mountLiveView(
         input?.focus();
       }
     });
-    row.appendChild(jump);
-
-    return row;
+    return jump;
   }
 
-  function renderDangerControls(): HTMLElement {
-    const row = el('div', { class: 'btn-row danger-row' });
+  function renderAutoControls(controls: HTMLElement, session: Session): void {
+    // One big button, as drawn: Pause while running, Start before the first
+    // count, Resume after a pause. Testids follow the action, so `auto-pause`
+    // and `auto-start` keep meaning what they always meant.
+    const running = session.status === 'running';
+    const complete = session.status === 'complete';
+    const big = running
+      ? button('auto-pause', '', { extraClass: 'live-big live-big-row' })
+      : button('auto-start', '', { disabled: complete, extraClass: 'live-big live-big-row' });
+    const icon = el('span', { class: running ? 'live-icon live-icon-pause' : 'live-icon live-icon-play', 'aria-hidden': 'true' });
+    big.appendChild(icon);
+    big.appendChild(el('span', { class: 'live-big-word' }, running ? 'Pause' : session.status === 'idle' ? 'Start' : 'Resume'));
+    big.addEventListener('click', () => {
+      if (running) dispatch({ type: 'pause', nonce: generateNonce() });
+      else dispatch({ type: session.status === 'idle' ? 'start' : 'resume', nonce: generateNonce() });
+    });
+    controls.appendChild(big);
 
-    const reset = button('btn-reset', 'Reset', { extraClass: 'ctl-small danger' });
+    const speed = el('div', { class: 'live-speed' });
+    const slower = button('auto-slower', '−', { extraClass: 'live-small live-speed-btn' });
+    slower.setAttribute('aria-label', 'Slower');
+    slower.addEventListener('click', () => dispatch({ type: 'slower', nonce: generateNonce() }));
+    const faster = button('auto-faster', '+', { extraClass: 'live-small live-speed-btn' });
+    faster.setAttribute('aria-label', 'Faster');
+    faster.addEventListener('click', () => dispatch({ type: 'faster', nonce: generateNonce() }));
+    const readout = el('div', { class: 'live-speed-readout' });
+    readout.appendChild(el('span', { 'data-testid': 'auto-rate', class: 'live-speed-value' }, `1 every ${rateText(session.intervalSeconds)}`));
+    readout.appendChild(el('span', { class: 'live-speed-label' }, 'Speed'));
+    speed.append(slower, readout, faster);
+    controls.appendChild(speed);
+
+    const grid = el('div', { class: 'live-grid' });
+    // Reverse only exists while the engine drives the count (Task 2.10).
+    const reverse = button('btn-reverse', 'Reverse', { extraClass: 'live-small' });
+    reverse.addEventListener('click', () => dispatch({ type: 'reverse', nonce: generateNonce() }));
+    grid.appendChild(reverse);
+    grid.appendChild(renderUndoButton(session));
+    grid.appendChild(renderJumpButton());
+    controls.appendChild(grid);
+  }
+
+  // T8: the footer row. Left: the mode switch, or Start again at the finish,
+  // or What to check while OBS is not connected. Right: End count.
+  function renderLiveFooter(session: Session, finished: boolean): HTMLElement {
+    const foot = el('div', { class: 'live-footer' });
+    if (offlineNow()) {
+      const check = button('live-what-to-check', 'What to check', { extraClass: 'live-link live-link-warn' });
+      check.addEventListener('click', () => opts.openStatus?.());
+      foot.appendChild(check);
+    } else if (finished) {
+      foot.appendChild(renderStartAgainButton());
+    } else {
+      // Labelled by the action (2026-09-25 review, DOCKUX-8).
+      const toggle = button('mode-toggle', session.mode === 'manual' ? 'Switch to automatic' : 'Switch to manual', {
+        extraClass: 'live-link',
+      });
+      toggle.addEventListener('click', () =>
+        dispatch({ type: 'setMode', mode: session.mode === 'manual' ? 'automatic' : 'manual', nonce: generateNonce() }),
+      );
+      foot.appendChild(toggle);
+    }
+    const end = button('btn-end', 'End count', { extraClass: 'live-link live-link-danger' });
+    end.addEventListener('click', () => {
+      ui.endConfirmOpen = true;
+      render();
+    });
+    foot.appendChild(end);
+    return foot;
+  }
+
+  // T8: Start again (the old Reset, back to the start value). On the
+  // finished board's footer, and inside the jump sheet the rest of the time.
+  function renderStartAgainButton(extraClass = 'live-link'): HTMLButtonElement {
+    const reset = button('btn-reset', 'Start again', { extraClass });
     reset.addEventListener('click', () => {
-      // Task 3.3 — Reset's guarded flow is two cheap steps in sequence: the
-      // live-safety confirm first (once per session), THEN this exact
-      // pre-existing reset-confirm — guardLiveSafety's pending action IS
-      // "open the reset confirm", never the reset itself.
+      ui.jumpOpen = false;
       guardLiveSafety(() => {
         ui.resetConfirmOpen = true;
         render();
       });
     });
-    row.appendChild(reset);
-
-    const end = button('btn-end', 'End', { extraClass: 'ctl-small danger' });
-    end.addEventListener('click', () => {
-      ui.endConfirmOpen = true;
-      render();
-    });
-    row.appendChild(end);
-
-    return row;
+    return reset;
   }
 
   function parseJumpValue(raw: string): number | null {
@@ -1160,51 +1396,81 @@ export function mountLiveView(
     return Number(trimmed);
   }
 
-  function renderJumpBox(session: Session, lo: number, hi: number): HTMLElement {
-    const box = el('div', { class: 'jump-box' });
+  function viewersCanSeeNow(): boolean {
+    const bar = currentBar();
+    return bar.kind === 'on-air';
+  }
 
-    const input = el('input', { 'data-testid': 'jump-input', type: 'text', inputmode: 'numeric' }) as HTMLInputElement;
+  // T8 (board "Live, jump to a number"): a sheet from the bottom over a dim
+  // backdrop. It is its own confirmation: when viewers can see the counter
+  // it says what they will see change.
+  function renderJumpSheet(session: Session, lo: number, hi: number): HTMLElement {
+    const layer = el('div', { 'data-testid': 'jump-sheet', class: 'sheet-layer' });
+    const backdrop = el('div', { class: 'sheet-backdrop', 'aria-hidden': 'true' });
+    backdrop.addEventListener('click', () => {
+      ui.jumpOpen = false;
+      ui.jumpValue = '';
+      render();
+    });
+    layer.appendChild(backdrop);
+    const box = el('div', { class: 'sheet jump-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'jump-title' });
+    box.appendChild(el('h2', { id: 'jump-title', class: 'sheet-title' }, 'Jump to a number'));
+
+    const field = el('div', { class: 'sheet-field' });
+    field.appendChild(el('label', { for: 'jump-input', class: 'sheet-label' }, 'New count'));
+    const input = el('input', { 'data-testid': 'jump-input', id: 'jump-input', type: 'text', inputmode: 'numeric', class: 'jump-input' }) as HTMLInputElement;
     input.value = ui.jumpValue;
     input.addEventListener('input', () => {
       ui.jumpValue = input.value;
-      // render()'s own captureFocus()/restoreFocus() (fix round 1, Critical
-      // 2) re-finds this same input by data-testid and restores both focus
-      // and the selection/cursor position — no manual refocus needed here.
       render();
     });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        const applyBtn = container.querySelector<HTMLButtonElement>('[data-testid="jump-apply"]');
-        applyBtn?.focus();
-      }
-    });
-    box.appendChild(input);
-
-    const parsed = parseJumpValue(ui.jumpValue);
-    const valid = parsed !== null && parsed >= lo && parsed <= hi;
-    box.appendChild(el('div', { 'data-testid': 'jump-preview' }, jumpPreviewText(session)));
-
-    if (ui.jumpValue.length > 0 && !valid) {
-      box.appendChild(el('div', { 'data-testid': 'jump-error', class: 'jump-error' }, `Enter a whole number between ${lo} and ${hi}`));
-    }
-
-    const apply = button('jump-apply', 'Apply', { disabled: !valid });
-    apply.addEventListener('click', () => {
-      if (parsed === null || !valid) return;
-      // Task 3.3 — validity is checked BEFORE the guard (an invalid jump was
-      // never going anywhere regardless); the guard only ever intercepts a
-      // jump that would actually apply.
-      guardLiveSafety(() => {
-        dispatch({ type: 'jump', value: parsed, nonce: generateNonce() });
+        container.querySelector<HTMLButtonElement>('[data-testid="jump-apply"]')?.focus();
+      } else if (e.key === 'Escape') {
         ui.jumpOpen = false;
         ui.jumpValue = '';
         render();
-      });
+      }
     });
-    box.appendChild(apply);
+    field.appendChild(input);
+    field.appendChild(el('span', { class: 'sheet-hint' }, `Any number from ${lo} to ${hi}.`));
+    box.appendChild(field);
 
-    return box;
+    const parsed = parseJumpValue(ui.jumpValue);
+    const valid = parsed !== null && parsed >= lo && parsed <= hi;
+    if (ui.jumpValue.length > 0 && !valid) {
+      box.appendChild(el('div', { 'data-testid': 'jump-error', class: 'jump-error' }, `Enter a whole number between ${lo} and ${hi}`));
+    }
+    const preview = el('div', { 'data-testid': 'jump-preview', class: 'sheet-preview' }, jumpPreviewText(session));
+    box.appendChild(preview);
+    if (valid && viewersCanSeeNow()) {
+      box.appendChild(
+        el('div', { 'data-testid': 'jump-on-air', class: 'sheet-warn' }, `On air: viewers will see ${session.currentValue} change to ${parsed}.`),
+      );
+    }
+
+    const actions = el('div', { class: 'sheet-actions' });
+    const cancel = button('jump-cancel', 'Cancel', { extraClass: 'sheet-cancel' });
+    cancel.addEventListener('click', () => {
+      ui.jumpOpen = false;
+      ui.jumpValue = '';
+      render();
+    });
+    const apply = button('jump-apply', valid ? `Jump to ${parsed}` : 'Jump', { disabled: !valid, extraClass: 'sheet-go' });
+    apply.addEventListener('click', () => {
+      if (parsed === null || !valid) return;
+      dispatch({ type: 'jump', value: parsed, nonce: generateNonce() });
+      ui.jumpOpen = false;
+      ui.jumpValue = '';
+      render();
+    });
+    actions.append(cancel, apply);
+    box.appendChild(actions);
+    box.appendChild(renderStartAgainButton('live-link sheet-start-again'));
+    layer.appendChild(box);
+    return layer;
   }
 
   function renderResetConfirm(): HTMLElement {
@@ -1288,54 +1554,6 @@ export function mountLiveView(
     return box;
   }
 
-  function renderModeToggle(session: Session): HTMLElement {
-    const row = el('div', { class: 'mode-row' });
-    // Labelled by the action, like Show/Hide (2026-09-25 review, DOCKUX-8).
-    const label = session.mode === 'manual' ? 'Switch to Automatic' : 'Switch to Manual';
-    const toggle = button('mode-toggle', label);
-    toggle.addEventListener('click', () =>
-      dispatch({ type: 'setMode', mode: session.mode === 'manual' ? 'automatic' : 'manual', nonce: generateNonce() }),
-    );
-    row.appendChild(toggle);
-    return row;
-  }
-
-  function renderAutoCluster(session: Session): HTMLElement {
-    const cluster = el('div', { class: 'auto-cluster' });
-
-    // Reverse lives here, not in the primary/secondary rows above (Task 2.10,
-    // item 2): flipping direction is only ever meaningful while the ENGINE is
-    // advancing the count on its own, so this is the one place its render
-    // condition (session.mode === 'automatic') and its home in the layout are
-    // the same check.
-    const reverse = button('btn-reverse', 'Reverse');
-    reverse.addEventListener('click', () => dispatch({ type: 'reverse', nonce: generateNonce() }));
-    cluster.appendChild(reverse);
-
-    const startLabel = session.status === 'idle' ? 'Start counting' : 'Resume';
-    const start = button('auto-start', startLabel, { disabled: session.status === 'running' || session.status === 'complete' });
-    start.addEventListener('click', () =>
-      dispatch({ type: session.status === 'idle' ? 'start' : 'resume', nonce: generateNonce() }),
-    );
-    cluster.appendChild(start);
-
-    const pause = button('auto-pause', 'Pause', { disabled: session.status !== 'running' });
-    pause.addEventListener('click', () => dispatch({ type: 'pause', nonce: generateNonce() }));
-    cluster.appendChild(pause);
-
-    const faster = button('auto-faster', 'Faster');
-    faster.addEventListener('click', () => dispatch({ type: 'faster', nonce: generateNonce() }));
-    cluster.appendChild(faster);
-
-    const slower = button('auto-slower', 'Slower');
-    slower.addEventListener('click', () => dispatch({ type: 'slower', nonce: generateNonce() }));
-    cluster.appendChild(slower);
-
-    cluster.appendChild(el('div', { 'data-testid': 'auto-rate' }, `1 count every ${session.intervalSeconds}s`));
-
-    return cluster;
-  }
-
   function onKeydown(e: KeyboardEvent): void {
     // The listener is on `document` for the whole lifetime of the mount, but
     // wireTabs only toggles `pane.hidden` — so before this guard, pressing
@@ -1368,16 +1586,19 @@ export function mountLiveView(
     const value = find('current-value');
     const progress = find('progress-line');
     const undo = find<HTMLButtonElement>('btn-undo');
-    const plus = find<HTMLButtonElement>('btn-plus');
-    const minus = find<HTMLButtonElement>('btn-minus');
-    if (!value || !progress || !undo || !plus || !minus) return false;
+    if (!value || !progress || !undo) return false;
 
     const { lo, hi } = rangeOf(session);
     value.textContent = formatValue(session.currentValue);
     progress.textContent = progressLabel(session);
     undo.disabled = session.undoStack.length === 0;
-    plus.disabled = session.currentValue === hi;
-    minus.disabled = session.currentValue === lo;
+    // T8: manual has +1/−1; automatic has neither. Both have the bar.
+    const plus = find<HTMLButtonElement>('btn-plus');
+    if (plus) plus.disabled = session.currentValue === hi;
+    const minus = find<HTMLButtonElement>('btn-minus');
+    if (minus) minus.disabled = session.currentValue === lo;
+    const fill = find('live-progress-fill');
+    if (fill) fill.style.width = `${progressFillPct(session)}%`;
     const preview = find('jump-preview');
     if (preview) preview.textContent = jumpPreviewText(session);
     return true;
@@ -1475,6 +1696,9 @@ export function mountLiveView(
   render();
 
   return {
+    refresh(): void {
+      render();
+    },
     destroy(): void {
       destroyed = true;
       unsubController();

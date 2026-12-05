@@ -22,6 +22,7 @@
 // loadPresets) that every other persisted preset goes through, all-or-
 // nothing, before assigning fresh ids and merging against another fresh
 // `loadPresets()` fetch.
+import { startPresetSession } from '../start-preset.js';
 import type { Preset } from '../../engine/types.js';
 import { rangeOf } from '../../engine/types.js';
 import type { SessionConfig } from '../../engine/counter.js';
@@ -156,15 +157,7 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
   }
 
   function startFromPreset(preset: Preset): void {
-    const cfg: SessionConfig = {
-      startValue: preset.startValue,
-      finishValue: preset.finishValue,
-      mode: preset.mode,
-      intervalSeconds: preset.intervalSeconds,
-      completion: preset.completion,
-      presetId: preset.id,
-    };
-    opts.controller.startSession(cfg, preset.style, preset.template, preset.animation);
+    startPresetSession(opts.controller, preset);
     opts.onSessionStarted();
   }
 
