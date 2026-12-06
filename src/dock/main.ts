@@ -1,4 +1,5 @@
 import '../styles/fonts.css';
+import '../styles/dock-fonts.css';
 
 /**
  * Task 2.5/2.6/2.8: real dock shell. Boots the full stack (ObsWsClient ->
@@ -18,6 +19,7 @@ import { DockStorage, type DockSettings } from '../protocol/persistence.js';
 import { AutoTimer } from './timer.js';
 import { SessionController, type Scheduler } from './controller.js';
 import { mountLiveView, type LiveViewHandle } from './views/live.js';
+import { createOnAirConfirm, type OnAirConfirm } from './on-air-confirm.js';
 import { mountSetupView, type SetupViewHandle } from './views/setup.js';
 import { mountPresetsView, type PresetsViewHandle } from './views/presets.js';
 import {
@@ -29,22 +31,33 @@ import {
 } from './diagnostics.js';
 import { LiveStatusTracker, liveSafetyArmed } from './live-status.js';
 import type { SessionConfig } from '../engine/counter.js';
-import type { StyleConfig, AnimationConfig } from '../engine/types.js';
+import type { StyleConfig, AnimationConfig, Preset } from '../engine/types.js';
 import { DEFAULT_STYLE } from '../shared/default-style.js';
 import { CONNECTION_GRACE_MS } from './connection-grace.js';
 import { installClipboardKeyboardHandler } from './clipboard-keys.js';
 import { installHotkeyBridge } from './hotkey-bridge.js';
 import { resolveInstallerConfig, panelSettings } from './installer-config.js';
+import { detectPlatform, plusHint } from './key-hint.js';
+import { startPresetSession } from './start-preset.js';
+import type { BridgeKeyBinding } from '../shared/bridge-contract.js';
 
 // Task 3.2 — General | Inputs | Ui | InputActiveStateChanged |
-// InputShowStateChanged (394249). `Ui` is needed for StudioModeStateChanged
+// InputShowStateChanged (394249); T8 part 6 adds Scenes and SceneItems
+// (394381) so the Status tab's overlay rows refresh when the program scene,
+// the overlay's eye or its scene items change (T6 Q3). `Ui` is needed for StudioModeStateChanged
 // (the LIVE-status tracker's passive studioMode signal); the two
 // Input*StateChanged bits are the ws layer's own push events. Composed from
 // EventSub's named bits (src/protocol/obsws-client.ts), not a magic number,
 // so a future addition/removal of a subscribed event category is visible at
 // the call site instead of silently baked into an opaque integer.
 const EVENT_SUBSCRIPTIONS =
-  EventSub.General | EventSub.Inputs | EventSub.Ui | EventSub.InputActiveStateChanged | EventSub.InputShowStateChanged;
+  EventSub.General |
+  EventSub.Scenes |
+  EventSub.Inputs |
+  EventSub.SceneItems |
+  EventSub.Ui |
+  EventSub.InputActiveStateChanged |
+  EventSub.InputShowStateChanged;
 // Task 3.2 — how often main.ts re-derives the mapped overlay input names
 // (diagnostics.ts's overlaySourceNames()) and hands them to the tracker, on
 // top of the identify-triggered refresh below. Overridable via
@@ -206,8 +219,29 @@ function main(): void {
   // force an immediate checklist + log refresh (Task 2.8 brief) instead of
   // waiting out the periodic 2s poll.
   let diagnosticsHandle: DiagnosticsViewHandle | null = null;
+  // T8: which tab is showing (the connection banner hides on Live) and the
+  // dot on the Status tab. `onTabActivated` is set once the banner helpers
+  // below exist.
+  let activeTab: TabName = 'live';
+  let onTabActivated: (() => void) | null = null;
+  let reloadLivePresets: (() => void) | null = null;
+  const statusTab = shell.tabButtons.diagnostics;
+  const statusDot = statusTab.querySelector<HTMLElement>('[data-testid="status-dot"]');
+  function setStatusDot(toCheck: number): void {
+    if (statusDot) statusDot.hidden = toCheck === 0;
+    statusTab.setAttribute('aria-label', toCheck === 0 ? 'Status' : `Status, ${toCheck} ${toCheck === 1 ? 'thing' : 'things'} to check`);
+  }
   const tabs = wireTabs(shell, (name) => {
-    if (name === 'presets') presetsHandle?.refresh();
+    activeTab = name;
+    onTabActivated?.();
+    // T8 part 5: Setup sets scroll padding for its sticky preview and footer.
+    if (name !== 'setup') {
+      document.documentElement.style.scrollPaddingTop = '';
+      document.documentElement.style.scrollPaddingBottom = '';
+    }
+    // `liveHandle` is declared further down; this runs at wiring time too.
+    if (name === 'live') reloadLivePresets?.();
+    else if (name === 'presets') presetsHandle?.refresh();
     else if (name === 'diagnostics') diagnosticsHandle?.refresh();
     // Task 2.18 — re-syncs Setup's reconfigure-relevant fields from the
     // active session every time the operator (re)activates this tab (the
@@ -244,6 +278,11 @@ function main(): void {
 
   const params = new URLSearchParams(location.search);
   const devhook = params.has('devhook');
+  // T8: which system's key words the +1 hint uses (`?platform=` is a test
+  // seam), and the +1 binding the hotkey script last reported (undefined:
+  // none reported yet, so the hint shows the installer default).
+  const platform = detectPlatform(params.get('platform'), navigator.userAgent);
+  let reportedPlusKey: BridgeKeyBinding | null | undefined = undefined;
   const portOverride = params.get('wsPort');
   // Test seam (fix round 1, Task 2.5 review): lets Playwright shrink the
   // "overlay not rendering" banner's silence threshold instead of waiting
@@ -304,6 +343,8 @@ function main(): void {
   let bus: Bus;
   let controller: SessionController;
   let liveHandle: LiveViewHandle | null = null;
+  reloadLivePresets = (): void => liveHandle?.reloadPresets();
+  let onAirConfirm: OnAirConfirm | null = null;
   let setupHandle: SetupViewHandle | null = null;
   // presetsHandle itself is declared above (in scope for the wireTabs()
   // onActivate callback); boot() only assigns it.
@@ -344,13 +385,23 @@ function main(): void {
   // guarantee which "everything cleared" the operator actually ended up with.
   let resetInFlight = false;
 
-  function showBannerWs(text: string): void {
+  // T8: the Live tab says NOT CONNECTED in its own status bar, so the
+  // connection banner stays out of the way there; a storage write failure
+  // still shows on every tab.
+  let bannerWsKind: 'ws' | 'storage' | null = null;
+  function paintBannerWs(): void {
+    shell.bannerWs.hidden = bannerWsKind === null || (bannerWsKind === 'ws' && activeTab === 'live');
+  }
+  function showBannerWs(text: string, kind: 'ws' | 'storage' = 'ws'): void {
     shell.bannerWs.textContent = text;
-    shell.bannerWs.hidden = false;
+    if (bannerWsKind !== 'storage') bannerWsKind = kind;
+    paintBannerWs();
   }
   function hideBannerWs(): void {
-    shell.bannerWs.hidden = true;
+    if (bannerWsKind === 'ws') bannerWsKind = null;
+    paintBannerWs();
   }
+  onTabActivated = paintBannerWs;
 
   // Reported to DockStorage's constructor: a failed localStorage write (quota
   // exceeded, disabled storage) surfaces via the same banner element used for
@@ -362,7 +413,7 @@ function main(): void {
   function onWriteError(key: string, err: unknown): void {
     // eslint-disable-next-line no-console
     console.error(`[dock] storage write failed for "${key}"`, err);
-    showBannerWs('Local storage write failed. Settings and session may not be saved. See console for details.');
+    showBannerWs('Local storage write failed. Settings and session may not be saved. See console for details.', 'storage');
   }
 
   function boot(wsPort: number, wsPassword: string, bootOpts: { justReset?: boolean } = {}): void {
@@ -524,8 +575,16 @@ function main(): void {
         return controller.dispatch(cmd);
       },
       log: (event, detail) => storage.log(event, detail),
-      onBridgeSeen: () => {
+      onBridgeSeen: (payload) => {
         bridgeLastSeenAt = Date.now();
+        // T8: the script's hello names the key bound to +1.
+        if (payload.keys !== undefined) {
+          const next = payload.keys.inc;
+          if (JSON.stringify(next) !== JSON.stringify(reportedPlusKey)) {
+            reportedPlusKey = next;
+            liveHandle?.refresh();
+          }
+        }
       },
     });
 
@@ -640,6 +699,10 @@ function main(): void {
     // when there's no override, letting mountLiveView fall back to its own
     // default.
     const bootedClient = client;
+    // T8 part 4: the panel's one live-safety confirm, for THIS boot's tracker.
+    onAirConfirm?.close();
+    const onAir = createOnAirConfirm({ snapshot: () => bootedLiveStatus.snapshot(), host: requireEl('[data-testid="app-shell"]') });
+    onAirConfirm = onAir;
     const liveOpts = {
       ...(overlaySilenceMsOverride !== undefined ? { overlaySilenceMs: overlaySilenceMsOverride } : {}),
       // Captures THIS boot()'s client (the outer `client` binding is
@@ -650,11 +713,18 @@ function main(): void {
       initialSettings: connectSettings,
       onSaveSettings,
       liveStatus: bootedLiveStatus,
+      // T8: the Live tab's key hint, before-a-count presets and links.
+      plusKeyHint: (): string | null => plusHint(reportedPlusKey, platform),
+      openStatus: (): void => tabs.activate('diagnostics'),
+      openSetup: (): void => tabs.activate('setup'),
+      loadPresets: async () => (await storage.loadPresets()).value ?? [],
+      startPreset: (preset: Preset): void => startPresetSession(controller, preset),
     };
-    liveHandle = mountLiveView(shell.panes.live, controller, bus, liveOpts);
+    liveHandle = mountLiveView(shell.panes.live, controller, bus, { ...liveOpts, onAir });
 
     setupHandle = mountSetupView(shell.panes.setup, {
       controller,
+      onAir,
       storage,
       onSessionStarted: () => tabs.activate('live'),
       // OVERLAY-2: the canvas size Diagnostics' overlay scan already reads,
@@ -667,12 +737,19 @@ function main(): void {
     });
     presetsHandle = mountPresetsView(shell.panes.presets, {
       controller,
+      onAir,
       storage,
       onLoadPreset: (preset) => {
         setupHandle?.loadPreset(preset);
         tabs.activate('setup');
       },
       onSessionStarted: () => tabs.activate('live'),
+      platform,
+      onNewPreset: () => {
+        // Show Setup first: a hidden pane cannot take focus.
+        tabs.activate('setup');
+        setupHandle?.newPreset();
+      },
     });
 
     // exactOptionalPropertyTypes forbids `{ overlaySilenceMs: undefined }` —
@@ -697,6 +774,10 @@ function main(): void {
       // row's "seen ≤/> 90s ago" check is always evaluated against the
       // CURRENT time when Diagnostics reads it, not whatever it was at mount.
       bridgeSeenAt: () => bridgeLastSeenAt,
+      // T8: the dot on the Status tab while Status has something to check.
+      onChecksChange: (toCheck) => setStatusDot(toCheck),
+      keyHint: (): string | null => plusHint(reportedPlusKey, platform),
+      onAir,
       ...diagnosticsOpts,
     });
 

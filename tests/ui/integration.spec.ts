@@ -12,6 +12,7 @@ import type { CompletionConfig, Mode } from '../../src/engine/types.js';
 import { createSession, applyCommand } from '../../src/engine/counter.js';
 import { serializeSession } from '../../src/engine/migrate.js';
 import { BRIDGE_CHANNEL_INPUT, BRIDGE_SETTINGS_KEY } from '../../src/shared/bridge-contract.js';
+import { openStatusFolds } from '../helpers/open-folds';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCK_URL = pathToFileURL(path.resolve(__dirname, '../../dist/dock.html')).href;
@@ -114,6 +115,10 @@ function injectBridgePayload(mock: MockObs, cmd: string, nonce: string): void {
 }
 
 test.describe('Phase 2 integration gate: dock + overlay against one mock server', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
   test('1. starting a session in the dock renders the start value on the overlay', async ({ context }) => {
     const mock = await startMockObs();
     try {
@@ -158,7 +163,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       }
 
       await expect(dock.getByTestId('current-value')).toHaveText('10');
-      await expect(dock.getByTestId('action-feedback')).toHaveText('+1 ✓ 10');
+      await expect(dock.getByTestId('action-feedback')).toHaveText('Last: +1 (9 to 10). Undo takes it back.');
     } finally {
       await mock.close();
     }
@@ -428,7 +433,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       await dock.waitForTimeout(4500);
 
       await expect(dock.getByTestId('diag-row-overlay')).toHaveAttribute('data-state', 'ok');
-      await expect(dock.getByTestId('diag-row-overlay')).toContainText('Overlay connected');
+      await expect(dock.getByTestId('diag-row-overlay')).toContainText('The overlay is connected');
       // banner-overlay lives in the (currently hidden) Live pane — count, not
       // visibility, is the assertion that works from the Diagnostics tab.
       await expect(dock.getByTestId('banner-overlay')).toHaveCount(0);
@@ -441,7 +446,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       await overlay.close(); // the overlay genuinely goes away
 
       await expect(dock.getByTestId('diag-row-overlay')).toHaveAttribute('data-state', 'warn', { timeout: 5000 });
-      await expect(dock.getByTestId('diag-row-overlay')).toContainText('Overlay not seen');
+      await expect(dock.getByTestId('diag-row-overlay')).toContainText('The overlay hasn’t answered');
       await expect(dock.getByTestId('banner-overlay')).toHaveCount(1, { timeout: 5000 });
       await expect(dock.getByTestId('banner-overlay')).toContainText('Overlay not rendering');
     } finally {
@@ -541,7 +546,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
     await expect(dock.getByTestId('connect-card')).toBeVisible();
     await expect(dock.getByTestId('connect-optional-note')).toContainText('count without OBS');
     // Hotkeys need the connection too, so the note has to say so before "Not now".
-    await expect(dock.getByTestId('connect-optional-note')).toContainText('keyboard shortcuts and Stream Deck');
+    await expect(dock.getByTestId('connect-optional-note')).toContainText('the keys, Stream Deck, ON AIR, Add the overlay');
 
     // ...and "Not now" gets them straight to the working product.
     await dock.getByTestId('connect-dismiss').click();
@@ -587,7 +592,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
 
       // Confirm BOTH transports are genuinely live before measuring anything.
       await dock.getByTestId('tab-diagnostics').click();
-      await expect(dock.getByTestId('diag-row-transport')).toContainText('direct + OBS', { timeout: 5000 });
+      await expect(dock.getByTestId('diag-row-transport')).toContainText('directly and through OBS', { timeout: 5000 });
       await dock.getByTestId('tab-live').click();
 
       await startSession(dock, { startValue: 0, finishValue: 100, mode: 'manual' });
@@ -626,7 +631,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       await openOverlay(overlay, mock.port);
 
       await dock.getByTestId('tab-diagnostics').click();
-      await expect(dock.getByTestId('diag-row-transport')).toContainText('direct + OBS', { timeout: 5000 });
+      await expect(dock.getByTestId('diag-row-transport')).toContainText('directly and through OBS', { timeout: 5000 });
       await dock.getByTestId('tab-live').click();
 
       await startSession(dock, { startValue: 0, finishValue: 100, mode: 'manual' });
@@ -636,7 +641,10 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       closed = true;
 
       await dock.getByTestId('tab-diagnostics').click();
-      await expect(dock.getByTestId('diag-row-transport')).toContainText('direct only', { timeout: 5000 });
+      await expect(dock.getByTestId('diag-row-transport')).toHaveText(
+        /The panel still reaches the overlay\. The keys, Stream Deck, ON AIR and Add the overlay need OBS\./,
+        { timeout: 5000 },
+      );
       await dock.getByTestId('tab-live').click();
 
       const plus = dock.getByTestId('btn-plus');
@@ -701,7 +709,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
         window.dispatchEvent(new CustomEvent('obsSourceActiveChanged', { detail: { active: true } }));
       });
 
-      await expect(dock.getByTestId('status-chip')).toHaveText('LIVE', { timeout: 3000 });
+      await expect(dock.getByTestId('status-chip')).toHaveText('ON AIR', { timeout: 3000 });
       await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'live');
       expect(mock.requestLog.filter((t) => t === 'GetSourceActive')).toHaveLength(0);
     } finally {
@@ -729,7 +737,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
 
       await startSession(dock, { startValue: 0, finishValue: 10, mode: 'manual' });
       await expect(overlay.getByTestId('overlay-number')).toHaveText('0', { timeout: 3000 });
-      await expect(dock.getByTestId('status-chip')).toHaveText('SHOWING', { timeout: 3000 });
+      await expect(dock.getByTestId('status-chip')).toHaveText('SHOWN', { timeout: 3000 });
 
       await mock.close(); // ws goes away entirely, mid-session
       closed = true;
@@ -738,12 +746,16 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       // — comfortably inside the 800ms freshness window — so the chip stays
       // at the render-driven SHOWING the whole time, well past one window.
       await dock.waitForTimeout(1500);
-      await expect(dock.getByTestId('status-chip')).toHaveText('SHOWING');
+      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'showing');
+      // T8: once the connection has been gone past the grace window, the bar
+      // says NOT CONNECTED; the chip's own state underneath keeps tracking.
+      await expect(dock.getByTestId('status-bar')).toHaveAttribute('data-kind', 'not-connected', { timeout: 5000 });
+      await expect(dock.getByTestId('status-chip')).toHaveText('NOT CONNECTED');
+      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'showing');
 
       // Now the overlay page itself goes away — no more heartbeats at all.
       await overlay.close();
-      await expect(dock.getByTestId('status-chip')).toHaveText('UNKNOWN', { timeout: 3000 });
-      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'unknown');
+      await expect(dock.getByTestId('status-chip')).toHaveAttribute('data-state', 'unknown', { timeout: 3000 });
     } finally {
       if (!closed) await mock.close();
     }
@@ -751,16 +763,17 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
 
   // Task 3.2 — the dock's Identify (op 1) payload must carry the composed
   // EventSub mask (General|Inputs|Ui|InputActiveStateChanged|
-  // InputShowStateChanged = 394249), proving main.ts's real wiring sends the
+  // InputShowStateChanged = 394249, plus Scenes|SceneItems since T8 part 6
+  // = 394381), proving main.ts's real wiring sends the
   // exact locked value end-to-end, not just that the arithmetic checks out
   // (already covered by a unit test in tests/protocol/obsws-client.test.ts).
-  test('16. dock Identify payload carries eventSubscriptions: 394249', async ({ context }) => {
+  test('16. dock Identify payload carries eventSubscriptions: 394381', async ({ context }) => {
     const mock = await startMockObs();
     try {
       const dock = await context.newPage();
       await openDock(dock, { port: mock.port });
       await expect.poll(() => mock.lastIdentify !== null).toBe(true);
-      expect(mock.lastIdentify?.eventSubscriptions).toBe(394249);
+      expect(mock.lastIdentify?.eventSubscriptions).toBe(394381);
     } finally {
       await mock.close();
     }

@@ -235,12 +235,41 @@ test.describe('install page @p1 @install-page', () => {
     await expect(counts).toHaveText(['37', '37']);
     await page.locator('#demo-inc').click();
     await expect(counts).toHaveText(['38', '38']);
-    await expect(page.locator('#progress')).toHaveText('38 of 50 (76%), counting up, manual');
+    await expect(page.locator('#progress-fill')).toHaveAttribute('style', /width: 76%/);
     await page.locator('#demo-dec').click();
     await page.locator('#demo-dec').click();
     await expect(counts).toHaveText(['36', '36']);
+    // R2: Undo takes back the last change.
+    await page.locator('#demo-undo').click();
+    await expect(counts).toHaveText(['37', '37']);
     await context.close();
   });
+
+  // R2: the demo is the 0.5.0 Live tab: four tabs with Live first, the ON AIR
+  // bar, the count of 50, a big +1 naming this system's key, then −1 and Undo.
+  for (const os of ['mac', 'windows'] as const) {
+    test(`the demo looks like the new Live panel (${os})`, async ({ browser }) => {
+      const context = await contextFor(browser, os);
+      const { page, errors } = await openAs(context, os);
+      const panel = page.locator('.demo .panel');
+      await expect(panel.locator('.panel-tabs span')).toHaveText(['Live', 'Presets', 'Setup', 'Status']);
+      await expect(panel.locator('.panel-tabs .on')).toHaveText('Live');
+      await expect(panel.locator('.panel-bar-title')).toHaveText('ON AIR');
+      await expect(panel.locator('.panel-bar-text')).toHaveText('Viewers can see the counter');
+      await expect(panel.locator('#progress')).toHaveText('of 50');
+      await expect(panel.locator('.panel-chips span')).toHaveText(['Counting up', 'Manual']);
+      await expect(panel.locator('#demo-inc .panel-key > span').filter({ visible: true })).toHaveText(
+        os === 'mac' ? 'Ctrl Option =' : 'Ctrl Alt =',
+      );
+      await expect(page.locator('.demo .stage .live')).toHaveText('ON AIR');
+      // The panel never covers the counter on the stage.
+      const overlay = await page.locator('.demo .overlay').boundingBox();
+      const box = await panel.boundingBox();
+      expect(overlay && box && (overlay.x + overlay.width <= box.x || overlay.y + overlay.height <= box.y)).toBeTruthy();
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+  }
 
   test('"What does this change on my computer?" opens under the steps', async ({ browser }) => {
     const context = await contextFor(browser, 'mac');

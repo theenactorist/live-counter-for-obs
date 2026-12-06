@@ -21,7 +21,7 @@ Live Counter puts a big number on your stream that you count live from inside OB
 
 - **One-line install.** Paste one command into Terminal (Mac) or PowerShell (Windows). It adds the control panel, connects it to OBS, loads the hotkey script in every scene collection and sets the suggested keys.
 - **Keys come pre-set.** Ctrl + Option on a Mac, Ctrl + Alt on Windows, with = − Z P H for +1, −1, Undo, Pause/Resume and Show/Hide. Keys you already set are never changed.
-- **One click for the overlay.** Put the scene you want in Program, then click **Add overlay to my scene** in the panel's Diagnostics tab.
+- **One click for the overlay.** Put the scene you want in Program, then click **Add overlay to my scene** in the panel's Status tab.
 - **Safe to run again.** Running the same line again updates Live Counter in place. It never adds a second panel or a second copy of the script.
 - **Backups first.** Before it changes an OBS settings file, the installer saves a copy next to it.
 - **Clearer panel.** Plainer wording, and notes that need you to act now stand out.
@@ -52,4 +52,4 @@ Already on 0.3.0? Run the same line. It moves your panel to the installed copy a
 
 ## Need help?
 
-Open the panel's **Diagnostics** tab. It shows a green tick or the exact fix for each part. Still stuck? Click **Copy diagnostics** and send the result to whoever is helping you.
+Open the panel's **Status** tab. It says **All good**, or names each thing to check with its fix next to it. Still stuck? Click **Copy details for a helper** and send the result to whoever is helping you.

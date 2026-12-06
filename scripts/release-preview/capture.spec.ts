@@ -1,11 +1,11 @@
 // Release preview, step 1 of 2: captures the dock's Live tab and the overlay
 // from the built dist/ pages, against the test-only mock obs-websocket. The
 // session is set up through the dock, the way an operator would: one scene,
-// "Main", the overlay added from Diagnostics, 0 to 50, manual, a bigger look
-// (number 220 px, label 56 px) so the label reads at release-page width,
-// +1 pressed 37 times, then Show. Neutral names only: no scene name, path,
-// address, user name or password is in either shot (the Diagnostics tab,
-// which shows the addresses, is not in the frame).
+// "Main", the overlay added from Status, 0 to 50, Manual, the Lower third
+// look (0.5.0's default) at its own sizes, +1 pressed 37 times, then Show.
+// Neutral names only: no scene name, path, address, user name or password is
+// in either shot (the Status tab, which shows the addresses, is not in the
+// frame).
 //
 //   npm run release:preview   (builds first, then capture and compose)
 import { test, expect } from '@playwright/test';
@@ -19,7 +19,7 @@ const DIST = path.join(ROOT, 'dist');
 const DOCK = pathToFileURL(path.join(DIST, 'dock.html')).href;
 const OVERLAY = pathToFileURL(path.join(DIST, 'overlay.html')).href;
 
-const DOCK_VIEWPORT = { width: 420, height: 1000 };
+const DOCK_VIEWPORT = { width: 420, height: 640 }; // R2: about OBS's own dock height; End count sits at its foot
 const CANVAS = { width: 1920, height: 1080 };
 
 test('capture the dock and the overlay', async ({ browser }) => {
@@ -35,8 +35,9 @@ test('capture the dock and the overlay', async ({ browser }) => {
     await dock.goto(`${DOCK}?wsPort=${mock.port}`);
     await dock.waitForTimeout(1500);
 
-    // Diagnostics: "Add overlay to my scene" puts the overlay in Main.
+    // Status: "Add overlay to my scene" (in its fold) puts the overlay in Main.
     await dock.getByTestId('tab-diagnostics').click();
+    await dock.getByTestId('status-fold-overlay-summary').click();
     await dock.getByTestId('add-overlay').click();
     await dock.getByTestId('add-overlay-confirm').waitFor({ timeout: 8000 });
     const overlayInputs = Array.from(mock.inputs.entries())
@@ -47,10 +48,12 @@ test('capture the dock and the overlay', async ({ browser }) => {
     await dock.getByTestId('tab-setup').click();
     await dock.getByTestId('setup-start').fill('0');
     await dock.getByTestId('setup-finish').fill('50');
-    await dock.getByTestId('setup-mode').selectOption('manual');
+    await dock.getByTestId('setup-mode-manual').click();
     await dock.getByTestId('setup-template').fill('HALLELUJAH × {count}');
-    await dock.getByTestId('setup-number-size').fill('220');
-    await dock.getByTestId('setup-text-size').fill('56');
+    // R2: the Lower third look, picked in Setup > Look.
+    await dock.getByTestId('setup-fold-look').click();
+    await dock.getByTestId('setup-look-lowerThird').click();
+    await expect(dock.getByTestId('setup-look-lowerThird')).toHaveAttribute('aria-pressed', 'true');
     await dock.getByTestId('setup-start-session').click();
     await dock.getByTestId('setup-start-confirm').waitFor({ timeout: 3000 }).catch(() => {});
 
@@ -64,23 +67,19 @@ test('capture the dock and the overlay', async ({ browser }) => {
       if (await proceed.count()) await proceed.click().catch(() => {});
     }
 
-    // Main is in Program, so OBS reports the overlay source active: LIVE. The
+    // Main is in Program, so OBS reports the overlay source active: ON AIR. The
     // dock picks up a source added after it connected on its next 30 s
     // rescan, as in real OBS, so this wait is long on purpose.
     mock.setSourceActive(overlayInputs[0], { active: true, showing: true });
-    await expect(dock.getByTestId('status-chip')).toHaveText('LIVE', { timeout: 40_000 });
+    await expect(dock.getByTestId('status-chip')).toHaveText('ON AIR', { timeout: 40_000 });
     await dock.waitForTimeout(1200);
 
-    // Crop the Live pane to its content (no empty space below End).
+    // Crop the Live pane to its content (no empty space below End count).
+    // R2: the pane fills the dock's height since T8, so measure End count.
     const pane = dock.getByTestId('pane-live');
-    const lastBottom = await pane.evaluate((root) => {
-      let bottom = 0;
-      root.querySelectorAll('*').forEach((node) => {
-        const r = (node as HTMLElement).getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) bottom = Math.max(bottom, r.bottom);
-      });
-      return bottom;
-    });
+    const endBox = await dock.getByTestId('btn-end').boundingBox();
+    expect(endBox).not.toBeNull();
+    const lastBottom = endBox!.y + endBox!.height + 4;
     await dock.screenshot({
       path: path.join(SHOTS, 'dock-live.png'),
       clip: { x: 0, y: 0, width: DOCK_VIEWPORT.width, height: Math.ceil(lastBottom) + 12 },
