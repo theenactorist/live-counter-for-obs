@@ -333,6 +333,23 @@ export function showClipboardBlockedHint(field: HTMLElement): void {
   showHint(field, CLIPBOARD_BLOCKED_TEXT);
 }
 
+// --- Fields that show one text and copy another ----------------------------
+// T9 (R2 Q2): the Status tab's overlay address shows the WebSocket password
+// masked (`pw=******`) but must still copy the real address. A field given
+// a copy text here copies that whole text on Cmd/Ctrl+C (selection or not)
+// and on any native copy (context menu, the execCommand fallback), so no
+// copy path ever hands out the masked placeholder.
+const copyTextOverrides = new WeakMap<EditableField, () => string>();
+
+export function setFieldCopyText(field: HTMLInputElement, getText: () => string): void {
+  copyTextOverrides.set(field, getText);
+  field.addEventListener('copy', (e) => {
+    if (!e.clipboardData) return;
+    e.clipboardData.setData('text/plain', getText());
+    e.preventDefault();
+  });
+}
+
 // --- The keyboard handler itself -------------------------------------------
 
 function selectionBounds(field: EditableField): { start: number; end: number } {
@@ -364,7 +381,8 @@ async function handleCopy(field: EditableField, opts: { cut: boolean }): Promise
   // a confusing no-op. Not the same as a traditional OS text editor's Cut
   // (which does nothing without a selection) — deliberate for this dock,
   // not an oversight.
-  const text = hasSelection ? field.value.slice(start, end) : field.value;
+  const override = copyTextOverrides.get(field);
+  const text = override ? override() : hasSelection ? field.value.slice(start, end) : field.value;
   // The line above decides what THIS FUNCTION treats as "the text" — but
   // `execCommand('copy'|'cut'|'insertText', ...)` (the I-1 fallback, and
   // the cut-deletion step below) all operate on the field's REAL, current

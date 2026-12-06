@@ -320,17 +320,23 @@ test.describe('Diagnostics view', () => {
 
       await page.getByTestId('settings-password').fill('sekret pass');
 
+      // T9 (R2 Q2): the field shows the password masked...
       const urlValue = await page.getByTestId('diag-overlay-url').inputValue();
       expect(urlValue).toMatch(/^file:\/\/.*\/overlay\.html\?/);
+      expect(urlValue).not.toContain('sekret');
+      const shown = new URLSearchParams(urlValue.split('?')[1]);
+      expect(shown.get('port')).toBe(String(mock.port));
+      expect(shown.get('pw')).toBe('******');
 
-      const query = new URLSearchParams(urlValue.split('?')[1]);
-      expect(query.get('port')).toBe(String(mock.port));
-      expect(query.get('pw')).toBe('sekret pass');
-
+      // ...and Copy overlay URL copies the full address.
       await page.getByTestId('diag-copy-overlay-url').click();
       await expect(page.getByTestId('copy-confirm')).toBeVisible();
       const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-      expect(clipboardText).toBe(urlValue);
+      expect(clipboardText).toMatch(/^file:\/\/.*\/overlay\.html\?/);
+      expect(clipboardText.split('?')[0]).toBe(urlValue.split('?')[0]);
+      const query = new URLSearchParams(clipboardText.split('?')[1]);
+      expect(query.get('port')).toBe(String(mock.port));
+      expect(query.get('pw')).toBe('sekret pass');
     } finally {
       await mock.close();
     }
@@ -479,6 +485,7 @@ test.describe('Diagnostics view', () => {
     const trickyPassword = 'a&b=c#d';
     const mock = await startMockObs({ password: trickyPassword });
     try {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
       // Fill only — do NOT click Save (that would reconnect the DOCK
@@ -486,7 +493,12 @@ test.describe('Diagnostics view', () => {
       // read directly off the live preview).
       await page.getByTestId('settings-password').fill(trickyPassword);
 
-      const urlValue = await page.getByTestId('diag-overlay-url').inputValue();
+      // T9: the field masks the password, so take the address the operator
+      // would paste: the one Copy overlay URL puts on the clipboard.
+      await page.getByTestId('diag-copy-overlay-url').click();
+      await expect(page.getByTestId('copy-confirm')).toBeVisible();
+      const urlValue = await page.evaluate(() => navigator.clipboard.readText());
+      expect(new URLSearchParams(urlValue.split('?')[1]).get('pw')).toBe(trickyPassword);
 
       const overlayPage = await context.newPage();
       try {
@@ -1013,8 +1025,10 @@ test.describe('Diagnostics view', () => {
 
       // The MANUAL copy path still offers the credentialed URL, distinctly
       // labelled — the two are different URLs on purpose.
+      // T9: shown with the password masked; the copy holds it.
       const previewUrl = await page.getByTestId('diag-overlay-url').inputValue();
-      expect(previewUrl).toContain('pw=super-secret-pass');
+      expect(previewUrl).toContain('pw=******');
+      expect(previewUrl).not.toContain('super-secret-pass');
       await expect(page.getByTestId('diag-copy-overlay-url')).toContainText('with password');
       await expect(page.getByTestId('add-overlay-url-note')).toContainText('password-free');
     } finally {
@@ -1518,8 +1532,13 @@ test.describe('Diagnostics view', () => {
       });
       await openDock(page, { port: mock.port, devhook: false });
       await page.getByTestId('tab-diagnostics').click();
+      // T9: with a password set, the field shows it masked, and Cmd/Ctrl+C
+      // on the field must still copy the full address.
+      await page.getByTestId('settings-password').fill('key-pass');
 
-      const overlayUrlValue = await page.getByTestId('diag-overlay-url').inputValue();
+      const shownValue = await page.getByTestId('diag-overlay-url').inputValue();
+      expect(shownValue).toContain('pw=******');
+      const overlayUrlValue = shownValue.replace('pw=******', 'pw=key-pass');
 
       await page.getByTestId('diag-copy-overlay-url').click();
       await expect(page.getByTestId('copy-fallback')).toBeVisible(); // existing recovery: field is now selected + focused
@@ -1537,6 +1556,36 @@ test.describe('Diagnostics view', () => {
       // no feedback at all (the exact regression this finding guards
       // against).
       expect(clip === overlayUrlValue || hintVisible).toBe(true);
+      // T9: whatever landed, it is never the masked placeholder.
+      expect(clip ?? '').not.toContain('pw=******');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  // T9 (R2 Q2): the field shows `pw=******`, but Cmd/Ctrl+C on it, even on
+  // a part of it, copies the whole working address, never the mask.
+  test('Cmd/Ctrl+C on the masked overlay-URL field copies the full address', async ({ page, context }) => {
+    const mock = await startMockObs();
+    try {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await openDock(page, { port: mock.port, devhook: false });
+      await page.getByTestId('tab-diagnostics').click();
+      await page.getByTestId('settings-password').fill('keyboard-pass');
+
+      const field = page.getByTestId('diag-overlay-url');
+      const shown = await field.inputValue();
+      expect(shown).toContain('pw=******');
+      await field.click();
+      await page.evaluate(() => {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="diag-overlay-url"]');
+        input?.setSelectionRange(input.value.length - 6, input.value.length); // just the mask
+      });
+      await page.keyboard.press(`${CLIPBOARD_MOD}+c`);
+
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(shown.replace('pw=******', 'pw=keyboard-pass'));
     } finally {
       await mock.close();
     }

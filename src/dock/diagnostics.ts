@@ -30,7 +30,7 @@ import { VERSION } from '../shared/version.js';
 // file's own re-export of both names is gone — live.ts (the only other
 // consumer) now imports directly from clipboard-keys.ts instead of
 // indirecting through this module's settings-paste-only usage of them.
-import { CLIPBOARD_BLOCKED_TEXT, pasteIntoField } from './clipboard-keys.js';
+import { CLIPBOARD_BLOCKED_TEXT, pasteIntoField, setFieldCopyText } from './clipboard-keys.js';
 import { el, button, parsePort, DEFAULT_WS_PORT } from './views/dom.js';
 import { connectionSourceLine } from './installer-config.js';
 import { CONNECTION_GRACE_MS } from './connection-grace.js';
@@ -792,6 +792,10 @@ export function addOverlayButtonState(client: ObsWsClient): AddOverlayButtonStat
 // (fixOverlayConfirmText, right below, is the only consumer, and no test
 // imports it directly) — kept as the module-private constant it always
 // should have been, rather than a public export with no external reader.
+// T9 (R2 Q2): the field under this line shows the password masked.
+export const ADD_OVERLAY_BY_HAND_TEXT =
+  'Adding it by hand? Copy this address into a Browser Source. The password is hidden here, but the copy includes it.';
+
 const FIX_CONFIRM_PASSWORD_SENTENCE =
   'This replaces the existing URL, which contained the WebSocket password. The saved one is password-free.';
 
@@ -911,6 +915,17 @@ export function overlayUrlFor(port: number, password: string): string {
   params.set('port', String(port));
   params.set('pw', password);
   return `${overlayBaseUrl()}?${params.toString()}`;
+}
+
+/**
+ * T9 (R2 Q2): what the Status tab SHOWS for the manual overlay address. The
+ * password is masked so a glance, a screen share or a screenshot never
+ * reveals it; Copy overlay URL still copies `overlayUrlFor`'s full address.
+ * An empty password has nothing to hide, so it stays empty.
+ */
+export const OVERLAY_URL_PASSWORD_MASK = '******';
+export function overlayUrlMaskedFor(port: number, password: string): string {
+  return overlayUrlFor(port, password === '' ? '' : OVERLAY_URL_PASSWORD_MASK);
 }
 
 function overlayBaseUrl(): string {
@@ -1196,17 +1211,21 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   overlayFold.body.appendChild(addOverlayError);
 
   // Ruling B: the manual path's address carries `?pw=`, unlike the one the
-  // button writes, so it says so.
-  overlayFold.body.appendChild(
-    el('div', { class: 'status-sub' }, 'Adding it by hand? Use this address in a Browser Source. It includes your WebSocket password.'),
-  );
+  // button writes, so it says so. T9: the field shows the password masked;
+  // the copy holds the real one.
+  overlayFold.body.appendChild(el('div', { class: 'status-sub' }, ADD_OVERLAY_BY_HAND_TEXT));
   const overlayUrlRow = el('div', { class: 'diag-url-row' });
   const overlayUrlInput = el('input', {
     'data-testid': 'diag-overlay-url',
     type: 'text',
     readonly: 'readonly',
-    'aria-label': 'Overlay address, with password',
+    'aria-label': 'Overlay address, password hidden',
   }) as HTMLInputElement;
+  // T9: the full address, password included, lives only here; the field
+  // shows it masked. Every copy path (the button, Cmd/Ctrl+C, a native copy)
+  // takes this one.
+  let overlayFullUrl = '';
+  setFieldCopyText(overlayUrlInput, () => overlayFullUrl);
   overlayUrlRow.appendChild(overlayUrlInput);
   const copyOverlayUrlBtn = button('diag-copy-overlay-url', 'Copy overlay URL (with password)');
   overlayUrlRow.appendChild(copyOverlayUrlBtn);
@@ -1582,7 +1601,7 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   }
 
   copyOverlayUrlBtn.addEventListener('click', () => {
-    void copyText(overlayUrlInput.value, overlayUrlInput, copyOverlayUrlBtn);
+    void copyText(overlayFullUrl, overlayUrlInput, copyOverlayUrlBtn);
   });
   copyDockUrlBtn.addEventListener('click', () => {
     void copyText(dockUrlInput.value, dockUrlInput, copyDockUrlBtn);
@@ -1591,7 +1610,8 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   function updateOverlayUrl(): void {
     const port = parsePort(settingsPortRaw);
     if (port === null) return; // keep the last valid preview displayed
-    overlayUrlInput.value = overlayUrlFor(port, settingsPassword);
+    overlayFullUrl = overlayUrlFor(port, settingsPassword);
+    overlayUrlInput.value = overlayUrlMaskedFor(port, settingsPassword);
   }
 
   // Review fix (Minor 5): a selection the operator made inside the log must

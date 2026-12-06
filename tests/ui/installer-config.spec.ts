@@ -198,6 +198,68 @@ test.describe('installer connection file (live-counter-config.js)', () => {
     }
   });
 
+  // T9 (R2 Q2): a glance, a screen share or a screenshot of the panel must
+  // never show the WebSocket password. With the installer's password in
+  // use and every Status fold open, no tab shows it: not in text, not in a
+  // field (password fields excepted, the browser masks those), not in a
+  // tooltip. The overlay address shows it masked; Copy overlay URL and
+  // Copy details for a helper are checked for what they hand out.
+  test('no visible text in any tab shows the WebSocket password', async ({ page, context }) => {
+    const mock = await startMockObs({ password: PASSWORD });
+    const folder = makeInstallFolder();
+    try {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      folder.writeConfig(configJs(mock.port, PASSWORD, '20261206-090000'));
+      await page.goto(folder.dockUrl);
+      await expect(page.getByTestId('live-empty')).toBeVisible({ timeout: 5000 });
+
+      const visibleText = (): Promise<string> =>
+        page.evaluate(() => {
+          const parts = [document.body.innerText];
+          for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+            if (field instanceof HTMLInputElement && field.type === 'password') continue;
+            parts.push(field.value);
+          }
+          for (const node of document.querySelectorAll('[title], [placeholder], [aria-label]')) {
+            parts.push(node.getAttribute('title') ?? '', node.getAttribute('placeholder') ?? '', node.getAttribute('aria-label') ?? '');
+          }
+          return parts.join('\n');
+        });
+
+      for (const tab of ['tab-live', 'tab-presets', 'tab-setup', 'tab-diagnostics']) {
+        await page.getByTestId(tab).click();
+        await expect(page.getByTestId(tab)).toHaveClass(/active/);
+        const text = await visibleText();
+        expect(text, `${tab} shows the password`).not.toContain(PASSWORD);
+      }
+
+      // On Status now, every fold open (openStatusFolds): the address is
+      // there, masked.
+      await expect(page.getByTestId('diag-overlay-url')).toBeVisible();
+      const shown = await page.getByTestId('diag-overlay-url').inputValue();
+      expect(new URLSearchParams(shown.split('?')[1]).get('pw')).toBe('******');
+
+      // Copy overlay URL still hands out the working address.
+      await page.getByTestId('diag-copy-overlay-url').click();
+      await expect(page.getByTestId('copy-confirm')).toBeVisible();
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      expect(new URLSearchParams(copied.split('?')[1]).get('pw')).toBe(PASSWORD);
+
+      // Copy details for a helper never carries it.
+      await page.getByTestId('diag-copy-log').click();
+      await expect(page.getByTestId('copy-confirm')).toBeVisible();
+      const details = await page.evaluate(() => navigator.clipboard.readText());
+      expect(details).toContain('Live Counter diagnostics');
+      expect(details).not.toContain(PASSWORD);
+
+      // And after both copies, still nothing visible.
+      expect(await visibleText()).not.toContain(PASSWORD);
+    } finally {
+      folder.remove();
+      await mock.close();
+    }
+  });
+
   test('no file: no banner, nothing in the event log, nothing saved', async ({ page }) => {
     const mock = await startMockObs();
     const folder = makeInstallFolder();
