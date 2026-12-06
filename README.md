@@ -25,7 +25,7 @@ One line installs all three. For the same steps with pictures, open `install-gui
 1. Open OBS once, so it saves its settings. Then **quit OBS**. The installer changes OBS settings, so OBS must be closed.
 2. Copy the line for your computer from the install page, https://live-counter-for-obs.vercel.app, or from below. Paste it and wait for **Done. Open OBS.**
 3. Open OBS. The **Live Counter** panel is there and already connected.
-4. Put the scene you want the counter in into **Program**. In the panel, open the **Diagnostics** tab and click **Add overlay to my scene**.
+4. Put the scene you want the counter in into **Program**. In the panel, open the **Status** tab and click **Add overlay to my scene**.
 
 ### On a Mac
 
@@ -152,8 +152,8 @@ It removes the panel, the hotkey script from every scene collection, and the Liv
 - **OBS crashes or you have to restart it:** when OBS reopens, the dock restores your last session, paused, so you can check the number before continuing.
 - **OBS asks "Are you sure you want to exit?" when quitting:** that is OBS's own exit confirmation, not a Live Counter warning. Your session is already saved, so it is safe to confirm.
 - **Paste does nothing or says it is blocked:** OBS stops the dock reading the clipboard on some computers. Type the password instead.
-- **Something looks wrong (wrong numbers, stuck settings):** open the dock's **Diagnostics** tab and use **Reset everything**. It asks you to confirm and names what it deletes (settings, presets, sessions and logs on this computer). It cannot be undone, so use it only as a last resort.
-- **Still stuck:** click **Copy diagnostics** on the Diagnostics tab and send the result to whoever is helping you.
+- **Something looks wrong (wrong numbers, stuck settings):** open the dock's **Status** tab and use **Reset everything** at the bottom. It asks you to confirm and names what it deletes (settings, presets, sessions and logs on this computer). It cannot be undone, so use it only as a last resort.
+- **Still stuck:** click **Copy details for a helper** on the Status tab and send the result to whoever is helping you.
 
 ## Install by hand
 
@@ -164,11 +164,11 @@ Copy the Live Counter folder (`live-counter-for-obs`) onto the streaming compute
 1. Double-click `setup.html` in the Live Counter folder. It opens in your web browser and shows the two addresses OBS needs on this computer, each with a Copy button. Keep it open for the next steps.
 2. In OBS: **Tools → WebSocket Server Settings**. Tick **Enable WebSocket server** and leave **Enable Authentication** ticked. Note the Server Port (usually 4455). Click **Show Connect Info** and copy the Server Password. Click Apply, then OK.
 3. In OBS: **Docks → Custom Browser Docks**. In an empty row, type a name such as "Live Counter" and paste the **Dock URL** from `setup.html`. Click Apply.
-4. The new dock opens on the **Live tab** with a **Connect to OBS** card. Check that the Port matches step 2, click **Paste** next to Password, then click **Connect**. If Paste does nothing or says it is blocked, type the password into the field instead. You can also connect from the dock's **Diagnostics** tab: click Paste next to Password (or type it), then Save. The Diagnostics checklist turns green once the dock is connected.
-5. Add the overlay. The easy way: put the scene for the counter in Program, open the dock's **Diagnostics** tab and click **Add overlay to my scene**. It creates the Browser Source with the right settings. The manual way: add a **Browser Source** to your scene using the **Overlay URL** from `setup.html`.
+4. The new dock opens on the **Live tab** with a **Connect to OBS** card. Check that the Port matches step 2, click **Paste** next to Password, then click **Connect**. If Paste does nothing or says it is blocked, type the password into the field instead. You can also connect from the dock's **Status** tab: open **Connection settings**, click Paste next to Password (or type it), then Save. The Status tab says **All good** once everything is connected.
+5. Add the overlay. The easy way: put the scene for the counter in Program, open the dock's **Status** tab and click **Add overlay to my scene**. It creates the Browser Source with the right settings. The manual way: add a **Browser Source** to your scene using the **Overlay URL** from `setup.html`.
 6. In OBS: **Tools → Scripts**, click **+** and choose `counter-hotkeys.lua` from the Live Counter folder. The suggested keys (see Hotkeys above) are set where none are set yet. Repeat this in each scene collection you use.
 
-The dock's Diagnostics tab shows a checklist for each part and names the fix for anything that is not green.
+The dock's Status tab shows a check for each part and puts the fix next to anything that needs one.
 
 ## If you move or rename the folder
 
@@ -176,10 +176,10 @@ This applies only to a hand install; the installer's folder never moves. OBS rem
 
 1. Double-click `setup.html` in the folder's new location.
 2. In OBS: **Docks → Custom Browser Docks**. Replace the Live Counter URL with the new **Dock URL** and click Apply.
-3. Point the overlay at the new address. With the overlay's scene in Program, open the dock's **Diagnostics** tab and click **Fix overlay settings**. Or right-click the overlay in Sources, choose **Properties** and paste the new **Overlay URL**.
+3. Point the overlay at the new address. With the overlay's scene in Program, open the dock's **Status** tab and click **Fix the overlay**. Or right-click the overlay in Sources, choose **Properties** and paste the new **Overlay URL**.
 4. In OBS: **Tools → Scripts**. Remove `counter-hotkeys.lua` with **−**, then add it again from the new folder with **+**. Check **Settings → Hotkeys** and reassign any keys that are missing.
 
-Or quit OBS and run the installer: it points the panel and the script at its own folder and keeps your presets. Then open OBS, and if the panel's **Diagnostics** tab says the overlay points at an old copy, click **Fix overlay settings** with the overlay's scene in Program.
+Or quit OBS and run the installer: it points the panel and the script at its own folder and keeps your presets. Then open OBS, and if the panel's **Status** tab says the overlay points at an old copy, click **Fix the overlay** with the overlay's scene in Program.
 
 To be safe, Export your presets from the **Presets** tab before you move the folder.
 

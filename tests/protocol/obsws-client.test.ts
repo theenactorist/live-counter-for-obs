@@ -13,6 +13,20 @@ describe('EventSub — dock mask composition', () => {
       394249,
     );
   });
+
+  // T8 part 6 (T6 Q3): Scenes (4) and SceneItems (128) on top, so the Status
+  // tab hears the program scene and the overlay's eye change.
+  it('…plus Scenes|SceneItems === 394381', () => {
+    expect(
+      EventSub.General |
+        EventSub.Scenes |
+        EventSub.Inputs |
+        EventSub.SceneItems |
+        EventSub.Ui |
+        EventSub.InputActiveStateChanged |
+        EventSub.InputShowStateChanged,
+    ).toBe(394381);
+  });
 });
 
 let mock: MockObs | undefined;

@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startMockObs } from '../helpers/mock-obsws.js';
+import { openStatusFolds } from '../helpers/open-folds';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DOCK = path.resolve(__dirname, '../../dist/dock.html');
@@ -54,6 +55,10 @@ async function eventLog(page: Page): Promise<string> {
 }
 
 test.describe('installer connection file (live-counter-config.js)', () => {
+  test.beforeEach(async ({ context }) => {
+    await openStatusFolds(context);
+  });
+
   test('a new revision connects with no typing, and the same revision is not applied twice', async ({
     page,
     context,

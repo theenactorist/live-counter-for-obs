@@ -11,6 +11,10 @@
 #   Install     runs install.ps1 the operator's way, irm <raw GitHub URL> | iex,
 #               on Windows PowerShell 5.1, with LC_ZIP_URL at the zip this job
 #               built (served on 127.0.0.1), then checks every change.
+#               T8: when the job is started by hand with a page address
+#               (workflow_dispatch input page_url, here LC_PAGE_URL), the
+#               scripts come from that page instead and install.ps1 downloads
+#               the real release zip it names, so the job checks production.
 #   Rerun       runs it again and checks that nothing changed.
 #   RunObs      opens OBS with Live Counter installed, reads its log for the
 #               hotkey script lines, then closes it.
@@ -236,6 +240,12 @@ function Wait-Port([int]$Port, [int]$Seconds) {
 }
 
 function Start-ZipServer {
+  # T8: against a live page the installer must fetch the release zip itself.
+  if (-not [string]::IsNullOrEmpty($env:LC_PAGE_URL)) {
+    Remove-Item Env:LC_ZIP_URL -ErrorAction SilentlyContinue
+    Note "page run: no local zip server; install.ps1 downloads the release zip from $env:LC_PAGE_URL"
+    return $null
+  }
   $zip = Join-Path (Get-Location) 'release\live-counter-for-obs.zip'
   Expect (Test-Path -LiteralPath $zip) "the job built release\live-counter-for-obs.zip ($((Get-Item -LiteralPath $zip).Length) bytes)"
   $p = Start-Process -FilePath 'node' -ArgumentList @('scripts/ci/serve-release.mjs', "$ZipPort") -NoNewWindow -PassThru `
@@ -245,7 +255,8 @@ function Start-ZipServer {
   return $p
 }
 
-function Stop-ZipServer([System.Diagnostics.Process]$P) {
+function Stop-ZipServer($P) {
+  if ($null -eq $P) { return }
   if (-not $P.HasExited) { Stop-Process -Id $P.Id -Force }
   $log = Join-Path $State 'zip-server.log'
   # Shared read: this PowerShell still holds the redirect handle.
@@ -255,9 +266,14 @@ function Stop-ZipServer([System.Diagnostics.Process]$P) {
 # The operator's way: the script text fetched over HTTPS and run by iex, on
 # Windows PowerShell 5.1. Returns everything it printed, as one string.
 function Invoke-Operator([string]$Name) {
-  $sha = $env:LC_SHA
-  if ([string]::IsNullOrEmpty($sha)) { Fail 'LC_SHA is not set' }
-  $url = "https://raw.githubusercontent.com/$Repo/$sha/installer/windows/$Name"
+  if (-not [string]::IsNullOrEmpty($env:LC_PAGE_URL)) {
+    # T8: the install page serves the four scripts at its root.
+    $url = "$($env:LC_PAGE_URL.TrimEnd('/'))/$Name"
+  } else {
+    $sha = $env:LC_SHA
+    if ([string]::IsNullOrEmpty($sha)) { Fail 'LC_SHA is not set' }
+    $url = "https://raw.githubusercontent.com/$Repo/$sha/installer/windows/$Name"
+  }
   Note "PowerShell $($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition); TLS setting before the fetch: $([Net.ServicePointManager]::SecurityProtocol)"
   Note "irm $url | iex"
   $started = Get-Date
@@ -484,7 +500,7 @@ switch ($Step) {
       return
     }
     $before = Get-NewestLog
-    # Remote debugging lets read-dock.mjs read the dock's own Diagnostics rows.
+    # Remote debugging lets read-dock.mjs read the dock's own Status rows.
     $p = Start-Obs @('--remote-debugging-port=9222')
     # On this fresh machine the dock has no saved password, so a WebSocket
     # client that connects and stays is the dock using live-counter-config.js.
@@ -520,7 +536,7 @@ switch ($Step) {
     foreach ($w in $want) { Expect ($seen.ContainsKey($w)) "the OBS log says: $w" }
     $logText = Show-LogLines $logPath ''
     Expect (-not $logText.Contains('code `4009`')) 'no WebSocket client was refused for a wrong password (close code 4009)'
-    Expect $dockOk 'the dock says Connected to OBS and Hotkey bridge connected'
+    Expect $dockOk 'the dock says Connected to OBS and Keys ready'
     Expect $wsUp 'the OBS WebSocket server was listening on port 4455'
     Note "OBS closed: $how"
 

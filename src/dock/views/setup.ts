@@ -47,7 +47,10 @@
 // Escaping discipline: template (label) text and titles are operator
 // content — every dynamic string this view renders goes through
 // `textContent`/`.value`, never `innerHTML`.
-import type { Preset, StyleConfig, AnimationConfig, CompletionConfig, Mode, OverlayLayout, Session } from '../../engine/types.js';
+import type { OnAirConfirm } from '../on-air-confirm.js';
+import type { Preset, StyleConfig, AnimationConfig, CompletionConfig, Mode, OverlayLayout, OverlayLook, Session } from '../../engine/types.js';
+import { LOOK_LABELS, LOOK_CAPTIONS, LOOK_TYPE, PLAIN_TYPE, DEFAULT_LOOK, PLAIN_LOOK_LABEL, lookPlacement } from '../../shared/overlay-looks.js';
+import { colourName, sizeWord } from '../../shared/colour-name.js';
 import { SPEED_LEVELS, isValidCountValue, isPreset, PRESET_SCHEMA_VERSION, MAX_VALUE } from '../../engine/types.js';
 import { applyCommand, type SessionConfig } from '../../engine/counter.js';
 import type { SessionController, ControllerState } from '../controller.js';
@@ -73,12 +76,40 @@ const ANIMATION_TYPE_LABELS: Record<(typeof ANIMATION_TYPES)[number], string> = 
   slideUp: 'Slide up',
   flip: 'Flip',
 };
+const MOTION_WORDS: Record<Exclude<(typeof ANIMATION_TYPES)[number], 'none'>, string> = {
+  pop: 'Pop',
+  fade: 'Fade',
+  slideUp: 'Slide up',
+  flip: 'Flip',
+};
 const ANIMATION_TARGET_LABELS: Record<(typeof ANIMATION_TARGETS)[number], string> = {
   number: 'Number only',
   text: 'Text only',
   both: 'Text and number',
 };
 const COMPLETION_KINDS = ['hold', 'hide', 'holdThenHide'] as const;
+
+// T8 part 5: which Setup folds are open, remembered on this computer.
+type FoldKey = 'look' | 'motion' | 'end';
+const FOLDS_KEY = 'lc.setupFolds.v1';
+const openFolds = new Set<FoldKey>(readOpenFolds());
+function readOpenFolds(): FoldKey[] {
+  try {
+    const raw = window.localStorage.getItem(FOLDS_KEY);
+    const list: unknown = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(list) ? list.filter((k): k is FoldKey => k === 'look' || k === 'motion' || k === 'end') : [];
+  } catch {
+    return [];
+  }
+}
+function saveOpenFolds(): void {
+  try {
+    window.localStorage.setItem(FOLDS_KEY, JSON.stringify([...openFolds]));
+  } catch {
+    // Not saving which folds are open is harmless.
+  }
+}
+
 const FONTS = ['Inter', 'Oswald'] as const;
 
 // Fix wave 5 (ruling 2/3) — the `ui.dirtyFields` keys `prefillFromSession`/
@@ -88,7 +119,7 @@ const FONTS = ['Inter', 'Oswald'] as const;
 // presentation field dirty" check can never silently drift from the set of
 // fields actually being prefilled/resolved.
 const PRESENTATION_FIELDS = [
-  'template', 'layout', 'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
+  'template', 'look', 'layout', 'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
   'animType', 'animTarget', 'animDurationMs',
 ] as const;
 
@@ -155,6 +186,8 @@ export interface SetupViewHandle {
   destroy(): void;
   /** Prefills the form from an existing preset and enters editing mode (called by the Presets view via main.ts). */
   loadPreset(preset: Preset): void;
+  /** T8 part 5: Presets' "+ New": a fresh form, not editing any preset. */
+  newPreset(): void;
   // Task 2.18 — main.ts calls this whenever the Setup tab is (re)activated
   // (mirrors presets.ts's/diagnostics.ts's own refresh()). Re-syncs the
   // reconfigure-relevant fields from the ACTIVE session so "Update session"
@@ -166,6 +199,8 @@ export interface SetupViewHandle {
 
 export interface MountSetupViewOptions {
   controller: SessionController;
+  /** T8 part 4: the panel's one live-safety confirm. */
+  onAir?: OnAirConfirm;
   storage: DockStorage;
   onSessionStarted: () => void;
   /** OVERLAY-2: the OBS canvas size, or null when it has not been read. */
@@ -193,6 +228,7 @@ type SetupField =
   | 'finishValue'
   | 'intervalSeconds'
   | 'template'
+  | 'look'
   | 'layout'
   | 'numberSizePx'
   | 'numberColor'
@@ -212,6 +248,9 @@ interface SetupUiState {
   mode: Mode;
   intervalSeconds: number;
   template: string;
+  // T8 part 7 — the overlay look (null: no backdrop, as every preset before
+  // 0.5 draws).
+  look: OverlayLook | null;
   // Task 2.11 — which of the six overlay presentation shapes this preset/
   // session uses; see engine/types.ts's OverlayLayout doc comment.
   layout: OverlayLayout;
@@ -315,17 +354,19 @@ function defaultUiState(): SetupUiState {
     mode: 'manual',
     intervalSeconds: 1,
     template: '',
-    // 'textBefore' (an inline layout) matches the pre-2.11 default behavior
-    // (an operator-authored template always required `{count}`) exactly, so
-    // every template-validation test written before this gallery existed
-    // keeps passing unchanged.
-    layout: 'textBefore',
-    numberSizePx: String(DEFAULT_NUMBER_SIZE_PX),
-    numberColor: '#ffffff',
-    textSizePx: String(DEFAULT_TEXT_SIZE_PX),
-    textColor: '#cccccc',
-    fontFamily: 'Inter',
-    animType: 'none',
+    // T8 part 7: new presets start in the Lower third look, with its type
+    // (Oswald, a gold number, white words). Its layout is 'textBefore', the
+    // pre-2.11 default, so template validation is unchanged.
+    look: DEFAULT_LOOK,
+    layout: LOOK_TYPE[DEFAULT_LOOK].layout,
+    numberSizePx: String(LOOK_TYPE[DEFAULT_LOOK].numberSizePx),
+    numberColor: LOOK_TYPE[DEFAULT_LOOK].numberColor,
+    textSizePx: String(LOOK_TYPE[DEFAULT_LOOK].textSizePx),
+    textColor: LOOK_TYPE[DEFAULT_LOOK].textColor,
+    fontFamily: LOOK_TYPE[DEFAULT_LOOK].fontFamily,
+    // T8 V4: new presets pop on each count, as drawn. Loading a preset or a
+    // running count keeps its own animation.
+    animType: 'pop',
     animTarget: 'number',
     animDurationMs: 300,
     completionKind: 'hold',
@@ -433,6 +474,8 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
   //    clip that matters is this element's own box, which by construction is
   //    exactly big enough for everything inside it.
   let previewScaleBox: HTMLElement | null = null;
+  // T8 part 7: the 16:9 stage a look's preview sits on (null without a look).
+  let previewStage: HTMLElement | null = null;
   let previewScaleInner: HTMLElement | null = null;
   // OVERLAY-2 note, also rebuilt by `renderPreviewBlock()` on every render.
   let previewOverflowNote: HTMLElement | null = null;
@@ -455,6 +498,22 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
   // element's inline `transform` for the animation's duration; putting the
   // fit-scale there instead would have it visibly flash to full,
   // unscaled size on every Test-animation click.
+  // T8 part 5: the preview (top) and the Start/Save footer (bottom) stay
+  // on screen while the form scrolls, so a field brought into view (Tab, a
+  // click, an error) would land under one of them. Scroll padding on the
+  // page's one scroller keeps it in the clear. main.ts clears it when
+  // another tab opens.
+  function updateScrollPadding(): void {
+    if (container.hidden) return;
+    const tabs = document.querySelector<HTMLElement>('.tabs');
+    const section = container.querySelector<HTMLElement>('[data-testid="setup-preview-section"]');
+    const footer = container.querySelector<HTMLElement>('.setup-footer');
+    const top = (tabs?.offsetHeight ?? 0) + (section?.offsetHeight ?? 0);
+    const bottom = footer !== null && getComputedStyle(footer).position === 'sticky' ? footer.offsetHeight : 0;
+    document.documentElement.style.scrollPaddingTop = `${top + 8}px`;
+    document.documentElement.style.scrollPaddingBottom = `${bottom + 8}px`;
+  }
+
   function fitPreviewToScale(): void {
     const scaleBox = previewScaleBox;
     const inner = previewScaleInner;
@@ -468,6 +527,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     contentRoot.style.marginLeft = '';
     contentRoot.style.marginTop = '';
     scaleBox.style.height = '';
+    scaleBox.style.width = '';
 
     // Ruling A (F1) — the preview's TRUE visual extent, which
     // `scrollWidth`/`scrollHeight` alone cannot see. The `textBehind` ghost
@@ -516,8 +576,29 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     const overhangLeft = rootRect.left - left;
     const overhangTop = rootRect.top - top;
 
-    const available = scaleBox.clientWidth;
-    const factor = available > 0 && unionWidth > available ? available / unionWidth : 1;
+    let factor: number;
+    const stage = previewStage;
+    if (stage !== null && ui.look !== null) {
+      // T8 part 7: on a look's stage the counter is drawn at its true size
+      // relative to the canvas (the stage is the canvas, scaled), and sits
+      // where the look puts it, the look's margin scaled the same way.
+      const canvas = canvasSize();
+      const stageWidth = stage.clientWidth;
+      factor = stageWidth > 0 ? Math.min(1, stageWidth / canvas.width) : 1;
+      const stageHeight = stageWidth * (canvas.height / canvas.width);
+      stage.style.height = `${Math.round(stageHeight)}px`;
+      stage.style.padding = `${Math.round(lookPlacement(ui.look).marginPx * factor)}px`;
+    } else {
+      const available = scaleBox.clientWidth;
+      // T8 part 5: the board draws the preview in a fixed 16:9 frame. The
+      // preview stays pinned under the tabs, so it must not grow with the
+      // number size: fit the width, and a height of 16:9 of that width, at
+      // most 200 px.
+      const maxHeight = Math.min(available * (9 / 16), 200);
+      const widthFactor = available > 0 && unionWidth > available ? available / unionWidth : 1;
+      const heightFactor = maxHeight > 0 && unionHeight > maxHeight ? maxHeight / unionHeight : 1;
+      factor = Math.min(widthFactor, heightFactor);
+    }
 
     if (overhangLeft > 0) contentRoot.style.marginLeft = `${overhangLeft}px`;
     if (overhangTop > 0) contentRoot.style.marginTop = `${overhangTop}px`;
@@ -532,6 +613,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // without this the box would keep the full, unscaled height and leave a
     // tall empty gap beneath the now-smaller preview.
     scaleBox.style.height = `${unionHeight * factor}px`;
+    if (stage !== null && ui.look !== null) scaleBox.style.width = `${unionWidth * factor}px`;
   }
 
   // Task 2.15 review-driven fix — `fitPreviewToScale()` above only ever ran
@@ -553,6 +635,8 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
   // resize, so the preview always ends up correctly sized the moment it's
   // actually visible — no new public API/onActivate wiring needed.
   let previewResizeObserver: ResizeObserver | null = null;
+  const stickyResizeObserver: ResizeObserver | null =
+    typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => updateScrollPadding()) : null;
   if (typeof ResizeObserver !== 'undefined') {
     previewResizeObserver = new ResizeObserver(() => fitPreviewToScale());
     previewResizeObserver.observe(container);
@@ -643,6 +727,12 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     'fontWeight' | 'alignH' | 'alignV' | 'outline' | 'shadow' | 'background' | 'paddingPx'
   > = { fontWeight: 700, alignH: 'center', alignV: 'middle', outline: null, shadow: null, background: null, paddingPx: 8 };
 
+  /** T8 part 7: sets or clears `look` on a built style. */
+  function withLook(style: StyleConfig, look: OverlayLook | null | undefined): StyleConfig {
+    const { look: _old, ...rest } = style;
+    return look ? { ...rest, look } : rest;
+  }
+
   function buildStyle(): StyleConfig {
     // Task 3.0 (parked ruling) — spread the loaded preset's full style (or
     // the hardcoded defaults, for a form that never loaded one) FIRST, then
@@ -651,7 +741,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // align/padding) were always rebuilt from the hardcoded defaults below,
     // silently flattening an IMPORTED preset's outline/shadow/etc. on every
     // Save (and Start, which also calls this).
-    return {
+    return withLook({
       ...(ui.baseStyle ?? UNMODELLED_STYLE_DEFAULTS),
       fontFamily: ui.fontFamily,
       // Non-null by construction: every caller is gated behind
@@ -661,7 +751,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       numberColor: ui.numberColor,
       textColor: ui.textColor,
       layout: ui.layout,
-    };
+    }, ui.look);
   }
 
   function buildAnimation(): AnimationConfig {
@@ -800,6 +890,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     if (presentation) {
       if (!ui.dirtyFields.has('template')) ui.template = presentation.template ?? '';
       if (!ui.dirtyFields.has('layout')) ui.layout = presentation.style.layout;
+      if (!ui.dirtyFields.has('look')) ui.look = presentation.style.look ?? null;
       if (!ui.dirtyFields.has('numberSizePx')) ui.numberSizePx = String(presentation.style.numberSizePx);
       if (!ui.dirtyFields.has('numberColor')) ui.numberColor = presentation.style.numberColor;
       if (!ui.dirtyFields.has('textSizePx')) ui.textSizePx = String(presentation.style.textSizePx);
@@ -911,6 +1002,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       ? (ui.template.trim().length > 0 ? ui.template : null)
       : presentation.template;
     const layout = ui.dirtyFields.has('layout') ? ui.layout : presentation.style.layout;
+    const look = ui.dirtyFields.has('look') ? ui.look : presentation.style.look;
     const numberSizePx = ui.dirtyFields.has('numberSizePx')
       ? (numberSizeValue() ?? DEFAULT_NUMBER_SIZE_PX)
       : presentation.style.numberSizePx;
@@ -929,7 +1021,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     return {
       // Task 3.0 — spread the LIVE style first (the seven unmodelled fields
       // survive untouched), then override only the six this form models.
-      style: {
+      style: withLook({
         ...presentation.style,
         fontFamily,
         numberSizePx,
@@ -937,7 +1029,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
         numberColor,
         textColor,
         layout,
-      },
+      }, look),
       template,
       animation: { type: animType, target: animTarget, durationMs: animDurationMs },
     };
@@ -1206,7 +1298,14 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       box?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    startSessionNow();
+    // T8 part 4: on air, Start asks first; off air it starts at once.
+    if (opts.onAir) {
+      const startAt = parseIntStrict(ui.startValue) ?? 0;
+      opts.onAir.guard(
+        { title: 'Start counting on air?', sees: `Viewers will see the counter appear at ${startAt}.`, go: 'Start' },
+        startSessionNow,
+      );
+    } else startSessionNow();
   }
 
   function startSessionNow(): void {
@@ -1435,34 +1534,6 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     return row;
   }
 
-  // Fix wave 4 (ruling 1, structural) — while a session is ACTIVE, this
-  // select is a pure READ-OUT of the session's own live mode: disabled, and
-  // its selected option reflects `activeSession.mode`, never `ui.mode`
-  // (which can genuinely differ in that state — e.g. right after loading a
-  // preset whose own mode differs from the running session's; see the
-  // mismatch note in `render()`). With no active session, it behaves as
-  // before: editable, feeds `ui.mode` for a future Start.
-  function renderModeSelect(activeSession: Session | null): HTMLSelectElement {
-    const select = el('select', { 'data-testid': 'setup-mode' }) as HTMLSelectElement;
-    const displayMode: Mode = activeSession ? activeSession.mode : ui.mode;
-    for (const m of ['manual', 'automatic'] as const) {
-      const opt = el('option', { value: m }, m === 'manual' ? 'Manual' : 'Automatic') as HTMLOptionElement;
-      opt.selected = m === displayMode;
-      select.appendChild(opt);
-    }
-    select.disabled = activeSession !== null;
-    select.addEventListener('change', () => {
-      ui.mode = select.value as Mode;
-      // Task 2.19 — the one field whose onChange doesn't already run through
-      // markDirty() (mode is deliberately untracked as dirty — see this
-      // function's own doc comment), so it clears the stale save
-      // confirmation itself instead of relying on that shared choke point.
-      ui.saveConfirmText = null;
-      render();
-    });
-    return select;
-  }
-
   function renderIntervalSelect(hasActiveSession: boolean): HTMLSelectElement {
     const select = el('select', { 'data-testid': 'setup-interval' }) as HTMLSelectElement;
     // Final gate wave (F3) — a live session can legitimately run at an
@@ -1646,6 +1717,49 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
   // contract as Test-animation, below): it must never call
   // controller/storage/bus, so it can never broadcast state or touch the
   // live session.
+  // T8 part 7 (board "Overlay looks"): Lower third, Centre, Corner badge,
+  // and No backdrop (how every preset before 0.5 draws). Picking one also
+  // sets its layout, typeface, colours and sizes (No backdrop: the pre-0.5
+  // ones), which can be changed after.
+  function renderLookGallery(): HTMLElement {
+    const gallery = el('div', { 'data-testid': 'setup-look-gallery', class: 'look-gallery', role: 'group', 'aria-label': 'Look' });
+    const options: Array<OverlayLook | null> = ['lowerThird', 'centre', 'cornerBadge', null];
+    for (const look of options) {
+      const key = look ?? 'plain';
+      const selected = ui.look === look;
+      const btn = el('button', {
+        'data-testid': `setup-look-${key}`,
+        type: 'button',
+        class: `look-thumb-btn${selected ? ' selected' : ''}`,
+        'aria-pressed': String(selected),
+        'data-look': key,
+      });
+      const thumb = el('span', { class: 'look-thumb', 'aria-hidden': 'true' });
+      thumb.appendChild(el('span', { class: 'look-thumb-chip' }, '37'));
+      btn.appendChild(thumb);
+      btn.appendChild(el('span', { class: 'look-thumb-caption' }, look ? LOOK_LABELS[look] : PLAIN_LOOK_LABEL));
+      btn.appendChild(el('span', { class: 'look-thumb-sub' }, look ? LOOK_CAPTIONS[look] : 'As before 0.5'));
+      btn.addEventListener('click', () => {
+        if (ui.look === look) return;
+        ui.look = look;
+        markDirty('look');
+        {
+          const t = look !== null ? LOOK_TYPE[look] : PLAIN_TYPE;
+          ui.layout = t.layout;
+          ui.fontFamily = t.fontFamily;
+          ui.numberColor = t.numberColor;
+          ui.textColor = t.textColor;
+          ui.numberSizePx = String(t.numberSizePx);
+          ui.textSizePx = String(t.textSizePx);
+          for (const f of ['layout', 'fontFamily', 'numberColor', 'textColor', 'numberSizePx', 'textSizePx'] as const) markDirty(f);
+        }
+        render();
+      });
+      gallery.appendChild(btn);
+    }
+    return gallery;
+  }
+
   function renderLayoutGallery(): HTMLElement {
     const gallery = el('div', { 'data-testid': 'setup-layout-gallery', class: 'layout-gallery' });
     for (const layout of LAYOUTS) {
@@ -1735,8 +1849,8 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // `transform: scale()` `fitPreviewToScale()` applies to `scaleBox`
     // stays exactly where it was, an ordinary descendant inside this new
     // wrapper.
-    const section = el('div', { 'data-testid': 'setup-preview-section', class: 'setup-preview-section' });
-    section.appendChild(el('div', { 'data-testid': 'setup-preview-caption', class: 'setup-preview-caption' }, 'Preview'));
+    const section = el('div', { 'data-testid': 'setup-preview-section', class: 'setup-preview-section', 'data-look': ui.look ?? 'plain' });
+    section.appendChild(el('div', { 'data-testid': 'setup-preview-caption', class: 'setup-preview-caption' }, 'Preview, not on air'));
 
     const wrap = el('div', { class: 'setup-preview-wrap' });
     // Ruling A (F1) — footprint box + scaled inner; see the
@@ -1772,7 +1886,18 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
 
     scaleInner.appendChild(previewNodes.contentRoot);
     scaleBox.appendChild(scaleInner);
-    wrap.appendChild(scaleBox);
+    if (ui.look !== null) {
+      // T8 part 7: a look's preview is a small stage (a bright one, as the
+      // board shows them), with the counter placed where the look puts it.
+      wrap.classList.add('setup-preview-has-stage');
+      const stage = el('div', { 'data-testid': 'setup-preview-stage', class: 'setup-preview-stage', 'data-look': ui.look });
+      stage.appendChild(scaleBox);
+      wrap.appendChild(stage);
+      previewStage = stage;
+    } else {
+      wrap.appendChild(scaleBox);
+      previewStage = null;
+    }
     section.appendChild(wrap);
 
     // OVERLAY-2: shown or hidden by fitPreviewToScale(), which can only
@@ -1795,6 +1920,91 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
   // the brief ("Use <fieldset>/legend or equivalent grouping with visible
   // headings"). `testid` lets specs assert a group exists as its own
   // distinct, labelled section without depending on DOM nesting details.
+  // T8 part 5: "Counting up, 50 steps." under the range.
+  function rangeSummary(): string {
+    const a = parseIntStrict(ui.startValue);
+    const b = parseIntStrict(ui.finishValue);
+    if (a === null || b === null) return '';
+    const steps = Math.abs(b - a);
+    return `${b >= a ? 'Counting up' : 'Counting down'}, ${steps} ${steps === 1 ? 'step' : 'steps'}.`;
+  }
+
+  // T8 part 5: How it counts as a two-button switch (board). A fieldset, so
+  // it is disabled as one piece while a count runs: then it reads out the
+  // running count's mode, which is switched on the Live tab.
+  function renderModeSwitch(activeSession: Session | null): HTMLElement {
+    const displayMode: Mode = activeSession ? activeSession.mode : ui.mode;
+    const set = el('fieldset', {
+      'data-testid': 'setup-mode',
+      class: 'seg',
+      'aria-label': 'How it counts',
+      'data-value': displayMode,
+    }) as HTMLFieldSetElement;
+    set.disabled = activeSession !== null;
+    if (set.disabled) set.setAttribute('aria-disabled', 'true');
+    for (const m of ['manual', 'automatic'] as const) {
+      const b = button(`setup-mode-${m}`, m === 'manual' ? 'Manual' : 'Automatic', { extraClass: 'seg-btn' });
+      b.setAttribute('aria-pressed', String(m === displayMode));
+      b.addEventListener('click', () => {
+        if (ui.mode === m) return;
+        ui.mode = m;
+        // Mode is deliberately untracked as dirty (see renderModeSelect's
+        // history), so it clears the stale save confirmation itself.
+        ui.saveConfirmText = null;
+        render();
+      });
+      set.appendChild(b);
+    }
+    if (activeSession !== null) {
+      set.appendChild(el('div', { class: 'field-hint seg-note' }, 'Switch it on the Live tab while a count runs.'));
+    }
+    return set;
+  }
+
+  // T8 V4: plain words, as drawn: the look, the number's colour name and a
+  // size word against the look's own default ("Lower third, gold, medium").
+  function lookSummary(): string {
+    const size = numberSizeValue();
+    const name = ui.look ? LOOK_LABELS[ui.look] : PLAIN_LOOK_LABEL;
+    const base = ui.look ? LOOK_TYPE[ui.look].numberSizePx : PLAIN_TYPE.numberSizePx;
+    return `${name}, ${colourName(ui.numberColor)}${size === null ? '' : `, ${sizeWord(size, base)}`}`;
+  }
+
+  // T8 V4: "Pop on each count", as drawn.
+  function motionSummary(): string {
+    if (ui.animType === 'none') return 'No animation';
+    const what = ui.animTarget === 'number' ? '' : ui.animTarget === 'text' ? ', the words only' : ', words and number';
+    return `${MOTION_WORDS[ui.animType]} on each count${what}`;
+  }
+
+  function completionSummary(): string {
+    if (ui.completionKind === 'hide') return 'Leave the screen';
+    if (ui.completionKind === 'holdThenHide') return `Stay ${ui.completionSeconds} s, then leave`;
+    return 'Stay on screen';
+  }
+
+  // T8 part 5: a folded section (board: Look, Motion, When it reaches 50).
+  // Whether each is open is remembered on this computer (`lc.setupFolds.v1`,
+  // cleared by Reset everything like every `lc.*` key), so the form opens
+  // the way the operator left it.
+  function fold(key: FoldKey, testid: string, title: string, summary: string, children: HTMLElement[]): HTMLElement {
+    const d = el('details', { 'data-testid': testid, 'data-fold': key, class: 'setup-fold' }) as HTMLDetailsElement;
+    d.open = openFolds.has(key);
+    const sum = el('summary', { class: 'setup-fold-summary', 'data-testid': `setup-fold-${key}` });
+    sum.appendChild(el('span', { class: 'setup-fold-title' }, title));
+    sum.appendChild(el('span', { class: 'setup-fold-value' }, summary));
+    d.appendChild(sum);
+    const inner = el('div', { class: 'setup-fold-body' });
+    for (const c of children) inner.appendChild(c);
+    d.appendChild(inner);
+    d.addEventListener('toggle', () => {
+      if (d.open) openFolds.add(key);
+      else openFolds.delete(key);
+      saveOpenFolds();
+    });
+    return d;
+  }
+
   function group(testid: string, legend: string, children: HTMLElement[]): HTMLElement {
     const fieldset = el('fieldset', { 'data-testid': testid, class: 'setup-group' });
     fieldset.appendChild(el('legend', { class: 'setup-group-legend' }, legend));
@@ -1826,6 +2036,16 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
           'To apply these settings and keep the count, use Update session instead.',
       ),
     );
+    // T8 part 4: on air, also say what viewers will see.
+    if (opts.onAir?.onAir()) {
+      box.appendChild(
+        el(
+          'div',
+          { 'data-testid': 'replace-on-air', class: 'sheet-warn' },
+          opts.onAir.line(`Viewers will see the count go back to ${parseIntStrict(ui.startValue) ?? 0}.`),
+        ),
+      );
+    }
     const replace = button('setup-start-replace', 'Replace', { disabled: !canStart() });
     replace.addEventListener('click', () => {
       ui.startConfirmOpen = false;
@@ -1846,7 +2066,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     const focusSnapshot = captureFocus(container);
     container.innerHTML = '';
 
-    const root = el('div', { 'data-testid': 'setup-root' });
+    let root: HTMLElement = el('div', { 'data-testid': 'setup-root', class: 'setup-root' });
 
     // Fix wave 4 — read once per render, used by the Mode select, the
     // Interval row's visibility gate, the mode-mismatch note (ruling 1),
@@ -1855,6 +2075,21 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     const renderState = opts.controller.getState();
     const activeSession = renderState.session;
 
+    // T8 part 5 (board "Setup"): the preview at the top; What it says,
+    // Range and How it counts open; Look, Motion and When it reaches the end
+    // folded; Start counting and Save as preset pinned at the bottom. Every
+    // setting the form had stays (sizes, colours and the typeface live in
+    // Look; the animation in Motion).
+    // Straight on the root: a sticky element only sticks within its parent.
+    root.appendChild(renderPreviewBlock());
+
+    const body = el('div', { class: 'setup-body' });
+    root.appendChild(body);
+    const notices = el('div', { class: 'setup-notices' });
+    body.appendChild(notices);
+    {
+      const realRoot = root;
+      root = notices;
     if (ui.editing) {
       root.appendChild(
         el('div', { 'data-testid': 'setup-editing-title', class: 'banner banner-info' }, `Editing "${ui.title}"`),
@@ -1906,12 +2141,60 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // PRD §9 item 1 — the WYSIWYG preview is always visible, at the very
     // top: "a preview to show the person setting up what the end result
     // looks like before they get started" (operator feedback).
-    root.appendChild(renderPreviewBlock());
+      root = realRoot;
+    }
+    if (notices.childElementCount === 0) notices.remove();
 
-    // PRD §9 item 2 — Counter: Start/Finish (one row, two columns), Mode,
-    // Interval (Automatic only).
+    // What it says.
+    const sayChildren: HTMLElement[] = [
+      formRow(
+        'On screen',
+        inputField(
+          'setup-template',
+          ui.template,
+          (v) => {
+            ui.template = v;
+          },
+          'template',
+        ),
+      ),
+    ];
+    if (templateHasToken()) {
+      sayChildren.push(
+        el(
+          'div',
+          { 'data-testid': 'setup-template-token-hint', class: 'field-hint' },
+          '{count} is where the number goes.',
+        ),
+      );
+    } else {
+      sayChildren.push(el('div', { class: 'field-hint', 'data-testid': 'setup-template-help' }, '{count} is where the number goes.'));
+    }
+    const offendingGlyphs = unsupportedGlyphs(ui.template);
+    if (offendingGlyphs.length > 0) {
+      sayChildren.push(
+        el('div', { 'data-testid': 'setup-glyph-warning', class: 'field-hint' }, `may not display: ${offendingGlyphs.slice(0, 5).join(' ')}`),
+      );
+    }
+    const titleInput = inputField(
+      'setup-title',
+      ui.title,
+      (v) => {
+        ui.title = v;
+        ui.titleError = false;
+      },
+      'title',
+    );
+    if (ui.titleError) titleInput.classList.add('input-error');
+    sayChildren.push(formRow('Preset name', titleInput));
+    if (ui.titleError) {
+      sayChildren.push(el('div', { 'data-testid': 'setup-title-error', class: 'field-error' }, 'Give the preset a name to save it'));
+    }
+    body.appendChild(group('setup-group-label', 'What it says', sayChildren));
+
+    // Range.
     const startField = formRow(
-      'Start value',
+      'Start at',
       inputField(
         'setup-start',
         ui.startValue,
@@ -1924,7 +2207,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       ),
     );
     const finishField = formRow(
-      'Finish value',
+      'Finish at',
       inputField(
         'setup-finish',
         ui.finishValue,
@@ -1936,84 +2219,67 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
         { min: '0', max: '999999', step: '1' },
       ),
     );
-    // Fix wave 4 (ruling 1) — the Interval row's visibility gate follows
-    // whichever mode is actually DISPLAYED (the live session's, while one is
-    // active; `ui.mode` otherwise) — the same source `renderModeSelect`
-    // itself renders from, so the two can never disagree about whether
-    // Interval belongs on screen.
-    const displayMode: Mode = activeSession ? activeSession.mode : ui.mode;
-    const counterChildren: HTMLElement[] = [twoColRow(startField, finishField)];
-    // Final gate wave (U6) — inline, directly under the row it belongs to,
-    // matching the two size fields' existing treatment.
+    const rangeChildren: HTMLElement[] = [twoColRow(startField, finishField)];
     const rangeError = rangeErrorText();
     if (rangeError !== null) {
-      counterChildren.push(el('div', { 'data-testid': 'setup-range-error', class: 'field-error' }, rangeError));
+      rangeChildren.push(el('div', { 'data-testid': 'setup-range-error', class: 'field-error' }, rangeError));
+    } else {
+      rangeChildren.push(el('div', { 'data-testid': 'setup-range-summary', class: 'field-hint' }, rangeSummary()));
     }
-    counterChildren.push(formRow('Mode', renderModeSelect(activeSession)));
+    body.appendChild(group('setup-group-counter', 'Range', rangeChildren));
+
+    // How it counts. While a count runs this is a read-out of its mode
+    // (switch it on the Live tab), as before.
+    const displayMode: Mode = activeSession ? activeSession.mode : ui.mode;
+    const howChildren: HTMLElement[] = [renderModeSwitch(activeSession)];
     if (displayMode === 'automatic') {
-      counterChildren.push(formRow('Interval', renderIntervalSelect(activeSession !== null)));
+      howChildren.push(formRow('Count every', renderIntervalSelect(activeSession !== null)));
     }
-    root.appendChild(group('setup-group-counter', 'Counter', counterChildren));
+    body.appendChild(group('setup-group-how', 'How it counts', howChildren));
 
-    // PRD §9 item 3 — Layout: the six-thumbnail gallery, counter-perspective
-    // names (LAYOUT_LABELS above).
-    root.appendChild(group('setup-group-layout', 'Layout', [renderLayoutGallery()]));
-
-    // PRD §9 item 4 — Label: its own group (text, size, colour).
-    const labelChildren: HTMLElement[] = [
+    // Look (folded).
+    const lookChildren: HTMLElement[] = [
+      el('div', { class: 'form-label setup-sub' }, 'Look'),
+      renderLookGallery(),
+      el('div', { class: 'form-label setup-sub' }, 'Layout'),
+      renderLayoutGallery(),
+    ];
+    lookChildren.push(
       formRow(
-        'Label text',
+        'Number size (px)',
         inputField(
-          'setup-template',
-          ui.template,
+          'setup-number-size',
+          ui.numberSizePx,
           (v) => {
-            ui.template = v;
+            ui.numberSizePx = v;
           },
-          'template',
+          'numberSizePx',
+          'number',
+          { min: String(MIN_SIZE_PX), max: String(MAX_SIZE_PX), step: '1' },
         ),
       ),
-    ];
-    // Fix-wave contract correction: no layout blocks Save/Start for a
-    // missing `{count}` anymore — this is a neutral, never-blocking note
-    // shown only when the operator's label happens to contain the token,
-    // explaining that its PRESENCE (not requirement) is what decides
-    // placement for the inline layouts.
-    if (templateHasToken()) {
-      labelChildren.push(
-        el(
-          'div',
-          { 'data-testid': 'setup-template-token-hint', class: 'field-hint' },
-          'This label contains {count}, which sets where the number goes.',
-        ),
+    );
+    if (numberSizeValue() === null) {
+      lookChildren.push(
+        el('div', { 'data-testid': 'setup-number-size-error', class: 'field-error' }, `Enter a whole number between ${MIN_SIZE_PX} and ${MAX_SIZE_PX}`),
       );
     }
-    // Task 3.0 (AC 31) — a heads-up, never a block: a character outside the
-    // bundled fonts' latin coverage still renders (the browser substitutes a
-    // system font for it), so this never disables Save/Start/Update, unlike
-    // every OTHER inline error in this form. Up to 5 offending characters,
-    // unique and in the order they first appear in the label.
-    const offendingGlyphs = unsupportedGlyphs(ui.template);
-    if (offendingGlyphs.length > 0) {
-      labelChildren.push(
-        el(
-          'div',
-          { 'data-testid': 'setup-glyph-warning', class: 'field-hint' },
-          `may not display: ${offendingGlyphs.slice(0, 5).join(' ')}`,
-        ),
-      );
-    }
-    // Fix wave (review minor): the old one-line "setup-template-example"
-    // hint was a SECOND, hand-written summary of what the label would
-    // render as — now that the real WYSIWYG preview sits at the top of this
-    // form (rendered by the exact same shared code the overlay uses), a
-    // parallel hand-rolled string is pure redundancy with a real risk of
-    // contradicting it (its stacked/behind-layout branch used to invent a
-    // "label value" concatenation the actual renderer never produces).
-    // Deleted rather than reconciled — the real preview already shows this,
-    // more faithfully, above.
-    labelChildren.push(
+    lookChildren.push(
       formRow(
-        'Label size (px)',
+        'Number colour',
+        colorField(
+          'setup-number-color',
+          ui.numberColor,
+          (v) => {
+            ui.numberColor = v;
+          },
+          'numberColor',
+        ),
+      ),
+    );
+    lookChildren.push(
+      formRow(
+        'Words size (px)',
         inputField(
           'setup-text-size',
           ui.textSizePx,
@@ -2027,17 +2293,13 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       ),
     );
     if (textSizeValue() === null) {
-      labelChildren.push(
-        el(
-          'div',
-          { 'data-testid': 'setup-text-size-error', class: 'field-error' },
-          `Enter a whole number between ${MIN_SIZE_PX} and ${MAX_SIZE_PX}`,
-        ),
+      lookChildren.push(
+        el('div', { 'data-testid': 'setup-text-size-error', class: 'field-error' }, `Enter a whole number between ${MIN_SIZE_PX} and ${MAX_SIZE_PX}`),
       );
     }
-    labelChildren.push(
+    lookChildren.push(
       formRow(
-        'Label color',
+        'Words colour',
         colorField(
           'setup-text-color',
           ui.textColor,
@@ -2048,66 +2310,25 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
         ),
       ),
     );
-    root.appendChild(group('setup-group-label', 'Label', labelChildren));
+    lookChildren.push(formRow('Typeface', renderFontSelect()));
+    body.appendChild(fold('look', 'setup-group-counter-style', 'Look', lookSummary(), lookChildren));
 
-    // PRD §9 item 5 — Counter style: its own group (size, colour); typeface
-    // applies to both the counter and the label but sits here per the brief.
-    const counterStyleChildren: HTMLElement[] = [
-      formRow(
-        'Counter size (px)',
-        inputField(
-          'setup-number-size',
-          ui.numberSizePx,
-          (v) => {
-            ui.numberSizePx = v;
-          },
-          'numberSizePx',
-          'number',
-          { min: String(MIN_SIZE_PX), max: String(MAX_SIZE_PX), step: '1' },
-        ),
-      ),
-    ];
-    if (numberSizeValue() === null) {
-      counterStyleChildren.push(
-        el(
-          'div',
-          { 'data-testid': 'setup-number-size-error', class: 'field-error' },
-          `Enter a whole number between ${MIN_SIZE_PX} and ${MAX_SIZE_PX}`,
-        ),
-      );
-    }
-    counterStyleChildren.push(
-      formRow(
-        'Counter color',
-        colorField(
-          'setup-number-color',
-          ui.numberColor,
-          (v) => {
-            ui.numberColor = v;
-          },
-          'numberColor',
-        ),
-      ),
-    );
-    counterStyleChildren.push(formRow('Typeface', renderFontSelect()));
-    root.appendChild(group('setup-group-counter-style', 'Counter style', counterStyleChildren));
-
-    // PRD §9 item 6 — Animation: type, target, duration, Test animation.
-    root.appendChild(
-      group('setup-group-animation', 'Animation', [
-        formRow('Animation type', renderAnimTypeSelect()),
-        formRow('Animation target', renderAnimTargetSelect()),
-        formRow('Animation duration (ms)', renderAnimDuration()),
+    // Motion (folded).
+    body.appendChild(
+      fold('motion', 'setup-group-animation', 'Motion', motionSummary(), [
+        formRow('Animation', renderAnimTypeSelect()),
+        formRow('What moves', renderAnimTargetSelect()),
+        formRow('How long (ms)', renderAnimDuration()),
         renderTestAnimButton(),
       ]),
     );
 
-    // PRD §9 item 7 — Completion: behaviour and seconds.
-    const completionChildren = [formRow('Completion', renderCompletionSelect())];
+    // When it reaches the end (folded).
+    const completionChildren = [formRow('Then', renderCompletionSelect())];
     if (ui.completionKind === 'holdThenHide') {
       completionChildren.push(
         formRow(
-          'Hold seconds',
+          'Seconds on screen',
           inputField(
             'setup-completion-seconds',
             String(ui.completionSeconds),
@@ -2120,98 +2341,51 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
           ),
         ),
       );
-      // Final gate wave (U6) — same treatment as the range/size fields: an
-      // invalid hold duration disabled every button with no message at all.
       if (!completionValid()) {
         completionChildren.push(
-          el(
-            'div',
-            { 'data-testid': 'setup-completion-seconds-error', class: 'field-error' },
-            'Enter a whole number of seconds greater than 0',
-          ),
+          el('div', { 'data-testid': 'setup-completion-seconds-error', class: 'field-error' }, 'Enter a whole number of seconds greater than 0'),
         );
       }
     }
-    root.appendChild(group('setup-group-completion', 'Completion', completionChildren));
-
-    // PRD §9 item 8 — Save preset (title only) / Start session. Title has no
-    // group of its own (it is only ever needed at the moment of saving) —
-    // description has been removed entirely (operator: "no use for
-    // description"); `Preset.description` stays in the schema for
-    // compatibility, always written null by performSave() above.
-    const titleInput = inputField(
-      'setup-title',
-      ui.title,
-      (v) => {
-        ui.title = v;
-        // Task 2.19 — the operator editing this field IS them acting on the
-        // error a previous invalid Save click just showed; it must clear
-        // immediately, not linger until another Save attempt.
-        ui.titleError = false;
-      },
-      'title',
+    const finishWord = parseIntStrict(ui.finishValue);
+    body.appendChild(
+      fold(
+        'end',
+        'setup-group-completion',
+        finishWord === null ? 'When it reaches the end' : `When it reaches ${finishWord}`,
+        completionSummary(),
+        completionChildren,
+      ),
     );
-    if (ui.titleError) titleInput.classList.add('input-error');
-    root.appendChild(formRow('Title', titleInput));
-    if (ui.titleError) {
-      root.appendChild(el('div', { 'data-testid': 'setup-title-error', class: 'field-error' }, 'Title is required to save'));
-    }
 
-    // Fix wave 4 (ruling 4) — the honest answer to a loaded preset (or an
-    // unfinished edit) sitting in front of a running session: if what's
-    // displayed doesn't match what the session is actually running, say so
-    // persistently, right above the action buttons, rather than let the
-    // form look authoritative when it isn't.
     if (activeSession !== null && formDiffersFromSession(activeSession, renderState.presentation)) {
-      // Final gate wave (U6) — when Update is DISABLED, the bare "click
-      // Update session" was an instruction the operator could not follow:
-      // the button that the notice points at is greyed out, and (before the
-      // range/completion errors added above) nothing on screen said why. The
-      // notice now names the next actual step.
       const notice = canUpdate()
-        ? "These settings aren't applied yet. Click Update session."
-        : "These settings aren't applied yet. Click Update session. Fix the highlighted field first.";
-      root.appendChild(el('div', { 'data-testid': 'setup-not-applied-notice', class: 'banner banner-warn' }, notice));
+        ? "These settings aren't on the running count yet. Press Update the running count."
+        : "These settings aren't on the running count yet. Fix the highlighted field, then press Update the running count.";
+      body.appendChild(el('div', { 'data-testid': 'setup-not-applied-notice', class: 'banner banner-warn' }, notice));
     }
 
-    const actions = el('div', { class: 'btn-row' });
-    // Task 2.19 (operator feedback: "Save preset is disabled by default, i
-    // want it to be enabled") — never disabled now; performSave() itself
-    // validates on click and paints the specific problem instead.
-    const save = button('setup-save', ui.editing ? 'Update preset' : 'Save preset');
+    // Pinned at the bottom.
+    const actions = el('div', { class: 'setup-footer' });
+    if (ui.startConfirmOpen && activeSession !== null) actions.appendChild(renderStartConfirm());
+    if (ui.saveConfirmText !== null) {
+      actions.appendChild(el('div', { 'data-testid': 'setup-save-confirm', class: 'copy-confirm' }, ui.saveConfirmText));
+    }
+    const start = button('setup-start-session', 'Start counting', { disabled: !canStart(), extraClass: 'setup-go' });
+    start.addEventListener('click', () => onStartSession());
+    actions.appendChild(start);
+
+    const update = button('setup-update-session', 'Update the running count', { disabled: !canUpdate(), extraClass: 'setup-second' });
+    update.addEventListener('click', () => onUpdateSession());
+    update.hidden = activeSession === null;
+    actions.appendChild(update);
+
+    const save = button('setup-save', ui.editing ? 'Save changes to preset' : 'Save as preset', { extraClass: 'setup-link' });
     save.addEventListener('click', () => {
       void performSave(false);
     });
     actions.appendChild(save);
-
-    const start = button('setup-start-session', 'Start session', { disabled: !canStart() });
-    start.addEventListener('click', () => onStartSession());
-    actions.appendChild(start);
-
-    // Task 2.18 — "Update session", beside Start session (brief: "render
-    // Update session beside Start session"). Always rendered (same pattern
-    // as Save/Start above) rather than conditionally omitted when no session
-    // is active — just disabled, via the SAME canUpdate() gate read fresh
-    // every render(), so its enabled state can never go stale between
-    // renders without this view needing a live controller subscription.
-    const update = button('setup-update-session', 'Update session', { disabled: !canUpdate() });
-    update.addEventListener('click', () => onUpdateSession());
-    actions.appendChild(update);
-
     root.appendChild(actions);
-
-    if (ui.startConfirmOpen && activeSession !== null) {
-      root.appendChild(renderStartConfirm());
-    }
-
-    // Task 2.19 (operator feedback: "there is no confirmation dialogue or
-    // any message to notify me") — right below the actions row, matching the
-    // "confirm sits next to the button that produced it" pattern already
-    // used everywhere else in this codebase (import-confirm, export-confirm,
-    // add-overlay-confirm).
-    if (ui.saveConfirmText !== null) {
-      root.appendChild(el('div', { 'data-testid': 'setup-save-confirm', class: 'copy-confirm' }, ui.saveConfirmText));
-    }
 
     container.appendChild(root);
     // Measuring the preview's natural (unwrapped) size requires it to
@@ -2220,6 +2394,18 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // browser this project targets, so this MUST run after the attach
     // above, never inside renderPreviewBlock() itself.
     fitPreviewToScale();
+    updateScrollPadding();
+    // The sticky preview grows and shrinks after a render (fonts load, the
+    // number size changes the scaled height), so keep the scroll padding in
+    // step with it and the sticky footer, or a field scrolled into view can
+    // land under them.
+    if (stickyResizeObserver !== null) {
+      stickyResizeObserver.disconnect();
+      const section = container.querySelector('[data-testid="setup-preview-section"]');
+      const footer = container.querySelector('.setup-footer');
+      if (section) stickyResizeObserver.observe(section);
+      if (footer) stickyResizeObserver.observe(footer);
+    }
     restoreFocus(container, focusSnapshot);
   }
 
@@ -2233,7 +2419,20 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       // replacement (code-quality:P2-Q-03).
       destroyed = true;
       previewResizeObserver?.disconnect();
+      stickyResizeObserver?.disconnect();
       unsubCanvasSize?.();
+    },
+    newPreset(): void {
+      Object.assign(ui, defaultUiState());
+      // Marked as chosen, so opening Setup over a running count does not
+      // fill the fresh form from that count.
+      ui.dirtyFields = new Set<SetupField>([
+        'startValue', 'finishValue', 'intervalSeconds', 'template', 'look', 'layout',
+        'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
+        'animType', 'animTarget', 'animDurationMs', 'completionKind', 'completionSeconds',
+      ]);
+      render();
+      container.querySelector<HTMLInputElement>('[data-testid="setup-template"]')?.focus({ preventScroll: true });
     },
     loadPreset(preset: Preset): void {
       ui.title = preset.title;
@@ -2242,6 +2441,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       ui.mode = preset.mode;
       ui.intervalSeconds = preset.intervalSeconds;
       ui.template = preset.template ?? '';
+      ui.look = preset.style.look ?? null;
       ui.layout = preset.style.layout;
       // Task 3.0 (parked ruling) — clamped into MIN_SIZE_PX/MAX_SIZE_PX
       // immediately, rather than copied verbatim: an out-of-bounds imported
@@ -2303,7 +2503,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
       // Start), just not tracked as "dirty" — that concept no longer
       // applies to this field.
       const dirtyFromPreset = new Set<SetupField>([
-        'title', 'startValue', 'finishValue', 'intervalSeconds', 'template', 'layout',
+        'title', 'startValue', 'finishValue', 'intervalSeconds', 'template', 'look', 'layout',
         'numberSizePx', 'numberColor', 'textSizePx', 'textColor', 'fontFamily',
         'animType', 'animTarget', 'animDurationMs', 'completionKind', 'completionSeconds',
       ]);
@@ -2349,6 +2549,7 @@ export function mountSetupView(container: HTMLElement, opts: MountSetupViewOptio
     // refresh, including Mode, the instant anything else was dirty.
     refresh(): void {
       if (destroyed) return;
+      requestAnimationFrame(updateScrollPadding);
       // Task 2.19 (operator feedback: no confirmation was clearing on tab
       // switch) — leaving Setup and coming back must not still show a
       // "saved ✓" from a visit that's now over.

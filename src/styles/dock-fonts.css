@@ -1,0 +1,49 @@
+/* T8: the panel's own type, from the design canvas page "OBS panel":
+ * Instrument Sans for every word, Oswald 600 for the numbers. Self-hosted
+ * (copied from site/fonts/, latin subset, OFL licences in assets/fonts/) and
+ * inlined into dock.html by the singlefile build, so OBS never calls Google
+ * Fonts. Dock only: the overlay keeps its own faces in fonts.css. */
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('../../assets/fonts/instrument-sans-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url('../../assets/fonts/instrument-sans-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../assets/fonts/instrument-sans-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('../../assets/fonts/instrument-sans-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Oswald';
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url('../../assets/fonts/oswald-latin-600-normal.woff2') format('woff2');
+}
+
+body {
+  font-family: 'Instrument Sans', system-ui, -apple-system, sans-serif;
+}

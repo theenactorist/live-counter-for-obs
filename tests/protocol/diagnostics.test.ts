@@ -10,7 +10,7 @@
 // applies), distinct from `[]`.
 import { afterEach, describe, expect, it } from 'vitest';
 import { ObsWsClient } from '../../src/protocol/obsws-client.js';
-import { overlaySourceNames, overlayPointsElsewhere } from '../../src/dock/diagnostics.js';
+import { computeSettingsIssues, overlaySourceNames, overlayPointsElsewhere } from '../../src/dock/diagnostics.js';
 import { startMockObs, type MockObs } from '../helpers/mock-obsws.js';
 
 const mockServers: MockObs[] = [];
@@ -135,5 +135,19 @@ describe('overlayPointsElsewhere', () => {
     expect(overlayPointsElsewhere('', DOCK)).toBe(false);
     expect(overlayPointsElsewhere('overlay.html', DOCK)).toBe(false);
     expect(overlayPointsElsewhere('file:///Users/op/x/overlay.html', 'not a url')).toBe(false);
+  });
+});
+
+// T8 part 10: GetInputSettings leaves out settings still at their default.
+describe('computeSettingsIssues: settings OBS left at their defaults (T8 part 10)', () => {
+  it('reads a missing width and height as the browser source defaults, never NaN', () => {
+    expect(computeSettingsIssues({}, 1920, 1080)).toEqual(['width 800, expected 1920', 'height 600, expected 1080']);
+  });
+  it('a source at the canvas size has no issues', () => {
+    expect(computeSettingsIssues({ width: 1920, height: 1080 }, 1920, 1080)).toEqual([]);
+  });
+  it('custom fps on with no fps saved reads as the default 30, which is enough', () => {
+    expect(computeSettingsIssues({ width: 1920, height: 1080, fps_custom: true }, 1920, 1080)).toEqual([]);
+    expect(computeSettingsIssues({ width: 1920, height: 1080, fps_custom: true, fps: 24 }, 1920, 1080)).toEqual(['fps 24, expected 30 or higher']);
   });
 });

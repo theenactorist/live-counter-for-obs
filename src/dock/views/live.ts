@@ -38,15 +38,18 @@
 // is written via `textContent`/`.value`, never `innerHTML`, so this view
 // never becomes an injection point even once preset titles start flowing
 // through `session.presetId`-adjacent UI later.
-import type { Session, Command } from '../../engine/types.js';
+import type { Session, Command, Preset } from '../../engine/types.js';
 import { rangeOf } from '../../engine/types.js';
-import { progressLabel, formatValue } from '../../engine/format.js';
+import { progressLabel, formatValue, progressPercent } from '../../engine/format.js';
+import { splitTemplate } from '../../shared/template-content.js';
 import type { SessionController, ControllerState } from '../controller.js';
 import type { Bus, BusMessage } from '../../protocol/bus.js';
 import { generateNonce } from '../../protocol/bus.js';
 import type { ObsWsClient } from '../../protocol/obsws-client.js';
 import type { DockSettings } from '../../protocol/persistence.js';
-import { chipFrom, liveSafetyArmed, type LiveStatusTracker, type LiveStatusSnapshot, type ChipState } from '../live-status.js';
+import { chipFrom, type LiveStatusTracker, type LiveStatusSnapshot, type ChipState } from '../live-status.js';
+import type { OnAirConfirm, OnAirRequest } from '../on-air-confirm.js';
+import { barFrom, type BarView } from '../status-bar.js';
 import {
   addOverlayButtonState,
   fixOverlayConfirmText,
@@ -69,6 +72,10 @@ import { el, button, captureFocus, restoreFocus, parsePort, DEFAULT_WS_PORT } fr
 
 export interface LiveViewHandle {
   destroy(): void;
+  /** T8: repaint now (main.ts calls it when the reported +1 key changes). */
+  refresh(): void;
+  /** T8: re-read the presets the before-a-count board lists (tab opened). */
+  reloadPresets(): void;
 }
 
 // How long the "overlay not rendering" banner waits without a hello/
@@ -92,30 +99,36 @@ const BANNER_POLL_MS = 1000;
 // banner-ws never visibly disagree about when a connection attempt has gone
 // on "too long".
 const CONNECT_GRACE_MS = CONNECTION_GRACE_MS;
+
+const LAST_PRESET_KEY = 'lc.lastPreset.v1';
+
+function readLastPresetId(): string | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_PRESET_KEY);
+    const id: unknown = raw === null ? null : JSON.parse(raw);
+    return typeof id === 'string' && id !== '' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastPresetId(id: string): void {
+  try {
+    window.localStorage.setItem(LAST_PRESET_KEY, JSON.stringify(id));
+  } catch {
+    // A full or blocked store only costs the LAST USED label after a reload.
+  }
+}
 const CONNECT_UNREACHABLE_TEXT = 'OBS WebSocket server is off. Tools → WebSocket Server Settings → Enable, then Retry.';
 const CONNECT_AUTH_FAILED_TEXT = "That password wasn't accepted. Copy it from Show Connect Info.";
 const CONNECT_CONNECTING_TEXT = 'Connecting…';
 
-// Task 3.3 (AC 14) — the live-safety confirm's two locked variants (brief).
-// Which one shows is entirely a property of the CURRENT liveSafetyArmed
-// snapshot at render time (see `renderSafetyConfirm` below): the primary
-// variant whenever the merged `active` fact is definitely `true` (the source
-// really is live in Program), the Studio-mode-off variant for the OTHER way
-// `liveSafetyArmed` can be true — nothing can say either way AND Studio Mode
-// itself is off, so "no evidence" cannot be treated as safe.
-const SAFETY_TEXT_LIVE = 'The counter source is live in Program. This change is visible to your audience immediately.';
-const SAFETY_TEXT_STUDIO_OFF =
-  "Studio Mode is off and the counter's live state is unknown. This change may be visible immediately.";
-
 interface LiveUiState {
   jumpOpen: boolean;
   jumpValue: string;
-  resetConfirmOpen: boolean;
+  /** T8 part 4: the End count sheet, shown only while on air. */
   endConfirmOpen: boolean;
   recoveredDismissed: boolean;
-  // Task 3.3 (AC 14) — the live-safety blocking confirm gating Show/Reset/
-  // Jump while `liveSafetyArmed()` and not yet acknowledged this session.
-  safetyConfirmOpen: boolean;
 }
 
 // Task 2.12 — the Connect card's own local form state (kept separate from
@@ -159,6 +172,8 @@ interface LiveAddOverlayUiState {
 
 export interface MountLiveViewOptions {
   overlaySilenceMs?: number;
+  /** T8 part 4: the panel's one live-safety confirm (on-air-confirm.ts). */
+  onAir?: OnAirConfirm;
   /**
    * "Is the dock's obs-websocket client identified right now?" — drives the
    * status chip's UNKNOWN state (contracts:status-chip-no-unknown). Omitted
@@ -190,6 +205,20 @@ export interface MountLiveViewOptions {
    * at all) — main.ts always passes one in production.
    */
   liveStatus?: LiveStatusTracker;
+  /**
+   * T8: the words under +1 naming its key ("Ctrl Option ="), from what the
+   * hotkey script reports, or the system's default. `null`: show nothing
+   * (the key was cleared). Omitted: no hint.
+   */
+  plusKeyHint?: () => string | null;
+  /** T8: opens the Status tab (the not-connected board's What to check). */
+  openStatus?: () => void;
+  /** T8: the saved presets, for the before-a-count board. */
+  loadPresets?: () => Promise<Preset[]>;
+  /** T8: starts a preset (the before-a-count board's Start buttons). */
+  startPreset?: (preset: Preset) => void;
+  /** T8: opens Setup for a new count (+ New count). */
+  openSetup?: () => void;
 }
 
 // 2026-09-25 review, item 8: true when the only thing that moved between the
@@ -250,54 +279,23 @@ export function mountLiveView(
   const ui: LiveUiState = {
     jumpOpen: false,
     jumpValue: '',
-    resetConfirmOpen: false,
     endConfirmOpen: false,
     recoveredDismissed: false,
-    safetyConfirmOpen: false,
   };
 
-  // Task 3.3 — "acknowledged this session" state (brief: in-memory, never
-  // persisted; a dock reload re-asking is explicitly acceptable/safe-side).
-  // `safetyAcked` starts false on every mount (a reload IS a fresh mount, so
-  // this needs no separate reset story of its own).
-  //
-  // Gate fix wave (I-1/I-2) — reset (along with `ui.safetyConfirmOpen` and
-  // `pendingSafetyAction` just below) by `resetSafetyState()`, called from
-  // render() on either of two transitions: the session IDENTITY changing
-  // (`state.sessionEpoch` — see controller.ts's own doc comment on that
-  // field — ticks up only inside `startSession()`, i.e. a genuinely NEW
-  // session: Presets' Restart-over-an-active-session, Setup's "Start
-  // session" (Replace, over an active one), the devhook) or the session ENDING
-  // (non-null -> null). Neither a plain null -> non-null check (the OLD
-  // rule, I-1) nor object identity can tell "still this session" from "a new
-  // one" on their own: Presets' Restart and Setup's Start both replace an
-  // ALREADY-active session without ever passing through null, and every
-  // accepted dispatch (reconfigure included) replaces the `Session` object
-  // wholesale regardless of whether it's the same session or not — Session
-  // itself carries no id to compare (engine/types.ts). The session-END half
-  // additionally clears `ui.safetyConfirmOpen`/`pendingSafetyAction` (I-2):
-  // without it, a guarded action opened but never resolved (Continue/Cancel)
-  // before an unguarded End stayed pending — the NEXT session's first render
-  // would re-open that stale confirm unprompted, and Continuing it would
-  // both replay the PRIOR session's captured dispatch closure into the new
-  // one and silently grant the new session's own ack.
-  //
-  // `sessionWasActive`/`lastSeenSessionEpoch` both seed from whatever the
-  // CONTROLLER's state already is at this exact mount (recovered session and
-  // all), so a mount that starts with a session already live does not
-  // mistake its own first render for either transition.
-  let safetyAcked = false;
-  let pendingSafetyAction: (() => void) | null = null;
+  // T8 part 4: an open live-safety confirm or End sheet belongs to the
+  // session it was opened for. When the session IDENTITY changes
+  // (`state.sessionEpoch` ticks up only inside `startSession()`) or the
+  // session ENDS (say from a hotkey while the sheet is open), both close
+  // without running, so nothing opened for one session lands on the next
+  // (gate fix I-2, kept). Seeded from the controller at mount, so a mount
+  // with a recovered session does not mistake its first render for either.
   let sessionWasActive = controller.getState().session !== null;
   let lastSeenSessionEpoch = controller.getState().sessionEpoch;
 
-  // Gate fix wave (I-1/I-2) — the one place every guard-state field resets;
-  // see the doc comment on `safetyAcked` just above for exactly which two
-  // transitions call this and why both fixes live in the same seam.
   function resetSafetyState(): void {
-    safetyAcked = false;
-    ui.safetyConfirmOpen = false;
-    pendingSafetyAction = null;
+    opts.onAir?.close();
+    ui.endConfirmOpen = false;
   }
 
   // Review fix (Important 2): a settings-save reconnect (main.ts's boot())
@@ -318,6 +316,10 @@ export function mountLiveView(
   // The controller state the pane currently shows, for onControllerUpdate()'s
   // count-only check. Set by every full render() and by the in-place patch.
   let lastRendered: ControllerState | null = null;
+  // T8 part 8: whether the last full render drew the count as not connected
+  // (the not-connected card, no key hint). The poll repaints only the
+  // bar, so it redraws in full once when this goes stale.
+  let renderedOffline = false;
 
   // Task 2.12 — Connect card + its Live-empty add-overlay mirror. Whether
   // either feature is even reachable is fixed for this mount's whole
@@ -393,33 +395,16 @@ export function mountLiveView(
     render();
   }
 
-  // Task 3.3 (AC 14) — the ONE gate every guarded action (Show, Reset, Jump)
-  // routes through. Armed (per the locked `liveSafetyArmed`) and not yet
-  // acknowledged this session: hold `action` as the pending continuation,
-  // open the confirm, and stop — `action` runs only once `safety-proceed`
-  // fires it (see `renderSafetyConfirm`). Anything else (not armed; no
-  // tracker at all; already acknowledged this session) runs `action`
-  // immediately, exactly as if this guard were not here. No tracker
-  // (`opts.liveStatus` omitted) can never be "armed" — the same
-  // fail-safe-as-absent posture every other `opts.liveStatus?.` call site in
-  // this file already takes.
-  function guardLiveSafety(action: () => void): void {
-    const snap = opts.liveStatus?.snapshot();
-    if (snap && liveSafetyArmed(snap) && !safetyAcked) {
-      pendingSafetyAction = action;
-      ui.safetyConfirmOpen = true;
-      render();
-      // 2026-09-25 review, item 6: the box renders last, below Reset/End, so
-      // in a short dock it can open out of sight. Bring it into view and put
-      // focus on Cancel. render()'s focus restore keeps Cancel focused across
-      // later re-renders. No backdrop, and +1/-1 stay usable (PRD §8.11).
-      const box = container.querySelector<HTMLElement>('[data-testid="live-safety-confirm"]');
-      const cancel = container.querySelector<HTMLButtonElement>('[data-testid="safety-cancel"]');
-      cancel?.focus({ preventScroll: true });
-      box?.scrollIntoView({ block: 'nearest' });
-      return;
-    }
-    action();
+  // T8 part 4: every guarded action (Show, Start, Start again) goes through
+  // the panel's one confirm. Off air, or with no confirm wired in (tests that
+  // mount the view alone), it runs at once.
+  function guard(req: OnAirRequest, action: () => void): void {
+    if (opts.onAir) opts.onAir.guard(req, action);
+    else action();
+  }
+
+  function onAirNow(): boolean {
+    return opts.onAir?.onAir() ?? false;
   }
 
   function render(): void {
@@ -450,10 +435,19 @@ export function mountLiveView(
     const sessionIdentityChanged = state.sessionEpoch !== lastSeenSessionEpoch;
     const sessionEnded = sessionWasActive && !sessionIsActiveNow;
     if (sessionIdentityChanged || sessionEnded) resetSafetyState();
+    if (state.session?.presetId && state.session.presetId !== lastPresetId) {
+      lastPresetId = state.session.presetId;
+      saveLastPresetId(lastPresetId);
+    }
+    if (sessionEnded) loadIdlePresets();
     lastSeenSessionEpoch = state.sessionEpoch;
     sessionWasActive = sessionIsActiveNow;
 
     container.innerHTML = '';
+
+    // T8: the status bar is the first thing under the tabs in every Live
+    // state, as on the boards.
+    container.appendChild(renderStatusBar());
 
     if (state.recovered && !ui.recoveredDismissed) {
       container.appendChild(renderRecoveredBanner());
@@ -545,9 +539,91 @@ export function mountLiveView(
     return wrap;
   }
 
+  // T8 (board "Live, before a count"): the last used preset as one big
+  // Start, the other presets each with Start, and + New count. The presets
+  // load on mount, whenever a count ends, and whenever the Live tab opens.
+  let idlePresets: Preset[] | null = null;
+  let idlePresetsLoading = false;
+  // T8 V3 (Q8): the last preset started is remembered on this computer
+  // (`lc.lastPreset.v1`, a JSON string id; Reset everything clears it with
+  // every lc.* key), so the card can say LAST USED after a reload too.
+  let lastPresetId: string | null = controller.getState().session?.presetId ?? readLastPresetId();
+  function loadIdlePresets(): void {
+    if (opts.loadPresets === undefined || idlePresetsLoading) return;
+    idlePresetsLoading = true;
+    void opts.loadPresets().then(
+      (list) => {
+        idlePresetsLoading = false;
+        if (destroyed) return;
+        idlePresets = list;
+        if (controller.getState().session === null) render();
+      },
+      () => {
+        idlePresetsLoading = false;
+      },
+    );
+  }
+
+  // T8 part 4: Start from the before-a-count board asks first on air.
+  function startFromIdle(p: Preset): void {
+    guard(
+      { title: `Start ${p.title} on air?`, sees: `Viewers will see the counter appear at ${formatValue(p.startValue)}.`, go: 'Start' },
+      () => opts.startPreset?.(p),
+    );
+  }
+
+  function presetSummary(p: Preset): string {
+    const words = splitTemplate(p.template);
+    const label = `${words.before}${words.after}`.replace(/\s+/g, ' ').trim();
+    const range = `${p.startValue} to ${p.finishValue}, ${p.mode}`;
+    return label === '' ? range : `${label}, ${range}`;
+  }
+
+  function renderIdlePresets(wrap: HTMLElement): void {
+    wrap.appendChild(el('h2', { class: 'live-idle-title' }, 'Start a count'));
+    const list = idlePresets ?? [];
+    if (list.length > 0) {
+      // The last preset started (V3), else the most recently saved one with
+      // no label above its name (never MOST RECENT).
+      const known = lastPresetId === null ? undefined : list.find((p) => p.id === lastPresetId);
+      const first = known ?? [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
+      const big = button('live-start-last', '', { extraClass: 'live-start-last' });
+      if (known) big.appendChild(el('span', { class: 'live-start-kicker' }, 'LAST USED'));
+      big.appendChild(el('span', { class: 'live-start-name' }, `Start ${first.title}`));
+      big.appendChild(el('span', { class: 'live-start-detail' }, presetSummary(first)));
+      big.addEventListener('click', () => startFromIdle(first));
+      wrap.appendChild(big);
+
+      // Newest first, as the board draws them.
+      const others = list.filter((p) => p.id !== first.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      if (others.length > 0) {
+        wrap.appendChild(el('span', { class: 'live-section-label' }, 'OTHER PRESETS'));
+        const ul = el('ul', { class: 'live-preset-list' });
+        for (const p of others) {
+          const li = el('li', { 'data-testid': 'live-preset-row', class: 'live-preset-row' });
+          const words = el('div', { class: 'live-preset-words' });
+          words.appendChild(el('span', { class: 'live-preset-name' }, p.title));
+          words.appendChild(el('span', { class: 'live-preset-detail' }, `${p.startValue} to ${p.finishValue}, ${p.mode}`));
+          li.appendChild(words);
+          const start = button('live-preset-start', 'Start', { extraClass: 'btn-outline-gold' });
+          start.addEventListener('click', () => startFromIdle(p));
+          li.appendChild(start);
+          ul.appendChild(li);
+        }
+        wrap.appendChild(ul);
+      }
+    } else if (idlePresets !== null) {
+      wrap.appendChild(el('p', { class: 'live-idle-note' }, 'No presets yet. Make a count in Setup, then save it as a preset.'));
+    }
+    const create = button('live-new-count', '+ New count', { extraClass: 'live-new-count' });
+    create.addEventListener('click', () => opts.openSetup?.());
+    wrap.appendChild(create);
+  }
+
   function renderLiveEmpty(): HTMLElement {
     const wrap = el('div', { 'data-testid': 'live-empty', class: 'live-empty' });
-    wrap.appendChild(el('div', {}, 'No active session. Create one in Setup.'));
+    if (idlePresets === null) loadIdlePresets();
+    renderIdlePresets(wrap);
 
     // Task 2.12 — mirrors Diagnostics' add-overlay button here so the "one
     // paste + two clicks" flow never requires a trip to the Diagnostics tab:
@@ -562,89 +638,103 @@ export function mountLiveView(
       // click is about to do, and neither can promise an addition when an
       // overlay already exists.
       const state = addOverlayButtonState(client);
-      const btn = button('live-add-overlay', state.label, { disabled: state.disabled });
-      btn.addEventListener('click', () => {
-        addOverlayUi.confirmText = null;
-        addOverlayUi.errorText = null;
-        if (state.intent === null) return;
-        if (state.intent === 'fix') {
-          // Ruling A item 3: reconfiguring a source the operator already owns
-          // is announced in full before anything is sent.
-          addOverlayUi.fixConfirmOpen = true;
-          render();
-          return;
-        }
-        startAddOverlay(state.intent);
-      });
-      wrap.appendChild(btn);
-
-      if (state.note !== null) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-note', class: 'diag-note' }, state.note));
-      }
-      // T2: mirrors Diagnostics' `add-overlay-old-copy` slot, from the same
-      // shared state, with the Fix button above as the way out.
-      if (state.oldCopy) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-old-copy', class: 'diag-note diag-note-warn' }, OVERLAY_OLD_COPY_TEXT));
-      }
-      // Task 3.4 (AC 29/30) — mirrors Diagnostics' own three note slots
-      // (settings-issues/eye-off/multi-source), driven by the SAME shared
-      // `addOverlayButtonState` this whole block already reads `state` from,
-      // so the two views can never disagree about what they show.
-      if (state.settingsIssues.length > 0) {
-        wrap.appendChild(
-          el(
-            'div',
-            { 'data-testid': 'live-add-overlay-settings-issues', class: 'diag-note diag-note-warn' },
-            state.settingsIssues.join('; '),
-          ),
-        );
-      }
-      if (state.eyeOff) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-eye-off', class: 'diag-note diag-note-warn' }, OVERLAY_EYE_OFF_TEXT));
-      }
-      if (state.multiSourceWarning !== null) {
-        wrap.appendChild(
-          el('div', { 'data-testid': 'live-add-overlay-multi-source', class: 'diag-note diag-note-warn' }, state.multiSourceWarning),
-        );
-      }
-      if (state.retry) {
-        if (state.retryMessage !== null) {
-          wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, state.retryMessage));
-        }
-        const retry = button('live-add-overlay-retry', 'Check again');
-        retry.addEventListener('click', () => {
-          void refreshOverlayScan(client);
-        });
-        wrap.appendChild(retry);
-      }
-
-      if (addOverlayUi.fixConfirmOpen && state.intent === 'fix') {
-        const scan = getOverlayScan(client);
-        const box = el('div', { 'data-testid': 'live-add-overlay-fix-confirm', class: 'confirm-box' });
-        box.appendChild(el('span', {}, scan ? fixOverlayConfirmText(scan, currentAddOverlayPort()) : ''));
-        const apply = button('live-add-overlay-fix-apply', 'Apply');
-        apply.addEventListener('click', () => {
-          addOverlayUi.fixConfirmOpen = false;
-          startAddOverlay('fix');
-        });
-        const cancel = button('live-add-overlay-fix-cancel', 'Cancel');
-        cancel.addEventListener('click', () => {
-          addOverlayUi.fixConfirmOpen = false;
-          render();
-        });
-        box.append(apply, cancel);
-        wrap.appendChild(box);
-      }
-
-      if (addOverlayUi.confirmText !== null) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-confirm', class: 'copy-confirm' }, addOverlayUi.confirmText));
-      }
-      if (addOverlayUi.errorText !== null && !state.retry) {
-        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, addOverlayUi.errorText));
-      }
+      // T8 V3 (Q7): the block shows only when the overlay is missing or has a
+      // problem, or while a Fix the operator started here is open or just
+      // reported back. A healthy overlay needs nothing here; Fix the overlay
+      // stays available in Status at all times.
+      const missing = state.intent === 'create' || state.intent === 'attach';
+      const problem =
+        state.oldCopy || state.settingsIssues.length > 0 || state.eyeOff || state.multiSourceWarning !== null || state.retry;
+      const feedback = addOverlayUi.fixConfirmOpen || addOverlayUi.confirmText !== null || addOverlayUi.errorText !== null;
+      if (missing || problem || feedback) renderIdleOverlayBlock(wrap, client, state);
     }
 
+    wrap.appendChild(el('p', { class: 'live-idle-foot' }, 'If viewers can see the overlay, Live Counter asks before it starts.'));
     return wrap;
+  }
+
+  function renderIdleOverlayBlock(wrap: HTMLElement, client: ObsWsClient, state: ReturnType<typeof addOverlayButtonState>): void {
+    wrap.appendChild(el('span', { class: 'live-section-label' }, 'OVERLAY'));
+    const btn = button('live-add-overlay', state.label, { disabled: state.disabled });
+    btn.addEventListener('click', () => {
+      addOverlayUi.confirmText = null;
+      addOverlayUi.errorText = null;
+      if (state.intent === null) return;
+      if (state.intent === 'fix') {
+        // Ruling A item 3: reconfiguring a source the operator already owns
+        // is announced in full before anything is sent.
+        addOverlayUi.fixConfirmOpen = true;
+        render();
+        return;
+      }
+      startAddOverlay(state.intent);
+    });
+    wrap.appendChild(btn);
+
+    if (state.note !== null) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-note', class: 'diag-note' }, state.note));
+    }
+    // T2: mirrors Diagnostics' `add-overlay-old-copy` slot, from the same
+    // shared state, with the Fix button above as the way out.
+    if (state.oldCopy) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-old-copy', class: 'diag-note diag-note-warn' }, OVERLAY_OLD_COPY_TEXT));
+    }
+    // Task 3.4 (AC 29/30) — mirrors Diagnostics' own three note slots
+    // (settings-issues/eye-off/multi-source), driven by the SAME shared
+    // `addOverlayButtonState` this whole block already reads `state` from,
+    // so the two views can never disagree about what they show.
+    if (state.settingsIssues.length > 0) {
+      wrap.appendChild(
+        el(
+          'div',
+          { 'data-testid': 'live-add-overlay-settings-issues', class: 'diag-note diag-note-warn' },
+          state.settingsIssues.join('; '),
+        ),
+      );
+    }
+    if (state.eyeOff) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-eye-off', class: 'diag-note diag-note-warn' }, OVERLAY_EYE_OFF_TEXT));
+    }
+    if (state.multiSourceWarning !== null) {
+      wrap.appendChild(
+        el('div', { 'data-testid': 'live-add-overlay-multi-source', class: 'diag-note diag-note-warn' }, state.multiSourceWarning),
+      );
+    }
+    if (state.retry) {
+      if (state.retryMessage !== null) {
+        wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, state.retryMessage));
+      }
+      const retry = button('live-add-overlay-retry', 'Check again');
+      retry.addEventListener('click', () => {
+        void refreshOverlayScan(client);
+      });
+      wrap.appendChild(retry);
+    }
+
+    if (addOverlayUi.fixConfirmOpen && state.intent === 'fix') {
+      const scan = getOverlayScan(client);
+      const box = el('div', { 'data-testid': 'live-add-overlay-fix-confirm', class: 'confirm-box' });
+      box.appendChild(el('span', {}, scan ? fixOverlayConfirmText(scan, currentAddOverlayPort()) : ''));
+      const apply = button('live-add-overlay-fix-apply', 'Apply');
+      apply.addEventListener('click', () => {
+        addOverlayUi.fixConfirmOpen = false;
+        startAddOverlay('fix');
+      });
+      const cancel = button('live-add-overlay-fix-cancel', 'Cancel');
+      cancel.addEventListener('click', () => {
+        addOverlayUi.fixConfirmOpen = false;
+        render();
+      });
+      box.append(apply, cancel);
+      wrap.appendChild(box);
+    }
+
+    if (addOverlayUi.confirmText !== null) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-confirm', class: 'copy-confirm' }, addOverlayUi.confirmText));
+    }
+    if (addOverlayUi.errorText !== null && !state.retry) {
+      wrap.appendChild(el('div', { 'data-testid': 'live-add-overlay-error', class: 'field-error' }, addOverlayUi.errorText));
+    }
   }
 
   /** The port the overlay URL is written with (T2: the Fix confirm names that same URL). */
@@ -859,19 +949,58 @@ export function mountLiveView(
     });
   }
 
-  // Shared between renderLive() (building the element fresh) and
-  // updateStatusChip() (the surgical poll/tracker-subscription update), so
-  // the data-detail/title pairing can never drift between the two paths.
-  function applyChipToElement(chipEl: HTMLElement, chip: { state: ChipState; text: string; detail: string | null }): void {
-    chipEl.dataset.state = chip.state;
-    chipEl.textContent = chip.text;
-    if (chip.detail !== null) {
-      chipEl.dataset.detail = chip.detail;
-      chipEl.title = chip.detail;
-    } else {
-      delete chipEl.dataset.detail;
-      chipEl.removeAttribute('title');
+  // T8: true once the OBS connection has been gone for longer than the
+  // grace window (the same window the Connect card uses), so a normal boot
+  // never flashes NOT CONNECTED. No client at all (a caller without OBS)
+  // never reads as offline.
+  function offlineNow(): boolean {
+    if (client === undefined) return false;
+    return !isConnected() && Date.now() - connectSince >= CONNECT_GRACE_MS;
+  }
+
+  function currentBar(): BarView {
+    const session = controller.getState().session;
+    return barFrom({
+      hasSession: session !== null,
+      offline: offlineNow(),
+      chip: session === null ? 'unknown' : chipFor(session).state,
+      overlayVisible: session?.overlayVisible ?? false,
+    });
+  }
+
+  // T8: paints one bar view onto the bar element. Shared by renderStatusBar()
+  // (a fresh element) and updateStatusBar() (the focus-safe in-place patch
+  // the poll and the tracker subscription use), so the two never drift.
+  // `status-chip` stays on the title, with the chip's own state and detail,
+  // so everything that read the old chip still finds it.
+  function paintStatusBar(bar: HTMLElement, view: BarView): void {
+    const session = controller.getState().session;
+    const chip = session === null ? null : chipFor(session);
+    bar.dataset.kind = view.kind;
+    const title = bar.querySelector<HTMLElement>('[data-testid="status-chip"]');
+    const words = bar.querySelector<HTMLElement>('[data-testid="status-bar-text"]');
+    if (title) {
+      const label = title.querySelector<HTMLElement>('.status-bar-label');
+      if (label) label.textContent = view.title;
+      title.dataset.state = chip?.state ?? 'none';
+      if (chip?.detail) {
+        title.dataset.detail = chip.detail;
+        title.title = chip.detail;
+      } else {
+        delete title.dataset.detail;
+        title.removeAttribute('title');
+      }
     }
+    if (words) words.textContent = view.text;
+    const showHide = bar.querySelector<HTMLButtonElement>('[data-testid="btn-show-hide"]');
+    if (showHide) {
+      const on = view.action === 'show' || view.action === 'hide';
+      showHide.hidden = !on;
+      showHide.textContent = on ? (view.actionLabel ?? '') : '';
+      showHide.dataset.action = on ? (view.action ?? '') : '';
+    }
+    const tryNow = bar.querySelector<HTMLButtonElement>('[data-testid="bar-try-now"]');
+    if (tryNow) tryNow.hidden = view.action !== 'try-now';
   }
 
   // Fix round 1 (Task 2.5 review, Critical 2): the once-a-second poll below
@@ -894,12 +1023,50 @@ export function mountLiveView(
     }
   }
 
-  function updateStatusChip(): void {
-    const session = controller.getState().session;
-    if (session === null) return;
-    const chipEl = container.querySelector<HTMLElement>('[data-testid="status-chip"]');
-    if (!chipEl) return;
-    applyChipToElement(chipEl, chipFor(session));
+  function updateStatusBar(): void {
+    refreshConnectTiming();
+    const bar = container.querySelector<HTMLElement>('[data-testid="status-bar"]');
+    if (!bar) return;
+    paintStatusBar(bar, currentBar());
+  }
+
+  function renderStatusBar(): HTMLElement {
+    const bar = el('div', { 'data-testid': 'status-bar', class: 'status-bar', role: 'status' });
+    const words = el('div', { class: 'status-bar-words' });
+    const title = el('span', { 'data-testid': 'status-chip', class: 'status-bar-title' });
+    title.appendChild(el('span', { class: 'status-bar-dot', 'aria-hidden': 'true' }));
+    title.appendChild(el('span', { class: 'status-bar-label' }));
+    words.appendChild(title);
+    words.appendChild(el('span', { 'data-testid': 'status-bar-text', class: 'status-bar-text' }));
+    bar.appendChild(words);
+
+    const showHide = button('btn-show-hide', '', { extraClass: 'status-bar-btn' });
+    showHide.addEventListener('click', () => {
+      const session = controller.getState().session;
+      if (session === null) return;
+      // Task 3.3: only the SHOW side is guarded (hiding can never surprise
+      // the audience with a new visible change).
+      if (session.overlayVisible) {
+        dispatch({ type: 'hideOverlay', nonce: generateNonce() });
+        return;
+      }
+      guard(
+        { title: 'Show the counter on air?', sees: `Viewers will see ${formatValue(session.currentValue)} appear on screen.`, go: 'Show', wide: true },
+        () => dispatch({ type: 'showOverlay', nonce: generateNonce() }),
+      );
+    });
+    bar.appendChild(showHide);
+
+    const tryNow = button('bar-try-now', 'Try now', { extraClass: 'status-bar-btn' });
+    tryNow.addEventListener('click', () => {
+      connectSince = Date.now();
+      client?.connect();
+      render();
+    });
+    bar.appendChild(tryNow);
+
+    paintStatusBar(bar, currentBar());
+    return bar;
   }
 
   function renderRecoveredBanner(): HTMLElement {
@@ -942,106 +1109,195 @@ export function mountLiveView(
     );
   }
 
-  function jumpPreviewText(session: Session): string {
+  // T8: the jump sheet's preview line. Kept under its old testid; the
+  // sheet itself also names the change in plain words when on air.
+  // T8 V2: the one line under the Jump field. On air, red: what viewers
+  // will see. Off air, grey: what the count does. Nothing until the number
+  // is one the sheet can jump to.
+  function jumpLine(session: Session, lo: number, hi: number): { onAir: boolean; text: string } | null {
     const parsed = parseJumpValue(ui.jumpValue);
-    return `${session.currentValue} → ${parsed !== null ? String(parsed) : '–'}`;
+    if (parsed === null || parsed < lo || parsed > hi) return null;
+    const from = formatValue(session.currentValue);
+    const to = formatValue(parsed);
+    return viewersCanSeeNow()
+      ? { onAir: true, text: `On air: viewers will see ${from} change to ${to}.` }
+      : { onAir: false, text: `The count goes from ${from} to ${to}.` };
+  }
+
+  // T8: what the count is for, from the preset's words without {count}
+  // ("HALLELUJAH × {count}" reads "HALLELUJAH ×"). Empty for a number-only
+  // count, and then the line is left out.
+  function labelFor(state: ControllerState): string {
+    const { before, after } = splitTemplate(state.presentation?.template ?? null);
+    return `${before}${after}`.replace(/\s+/g, ' ').trim();
+  }
+
+  function progressFillPct(session: Session): number {
+    return progressPercent(session);
+  }
+
+  // T8: the line under the controls (boards: "Last: +1 (36 to 37). Undo
+  // takes it back." / "Press +1 in time with the room."). It keeps the old
+  // `action-feedback` testid, which named the last action the same way.
+  function lastLineText(session: Session, state: ControllerState): string {
+    const last = state.lastAction;
+    if (last !== null) {
+      const v = last.value;
+      switch (last.label) {
+        case '+1':
+          return `Last: +1 (${v - 1} to ${v}). Undo takes it back.`;
+        case '−1':
+          return `Last: −1 (${v + 1} to ${v}). Undo takes it back.`;
+        case 'Undo':
+          return `Undone. The count is ${v}.`;
+        case 'Jump':
+          return `Last: jumped to ${v}. Undo takes it back.`;
+        case 'Reset':
+          return `Started again at ${v}.`;
+        default:
+          break;
+      }
+    }
+    if (session.mode === 'manual') return 'Press +1 in time with the room.';
+    if (session.status === 'running') return `Counts 1 every ${rateText(session.intervalSeconds)}. Put the scene in Program to go on air.`;
+    if (session.status === 'paused') return `Paused at ${session.currentValue}. Press Resume to carry on.`;
+    if (session.status === 'complete') return `Finished at ${session.currentValue}.`;
+    return 'Press Start to begin counting.';
+  }
+
+  function rateText(seconds: number): string {
+    return `${Number.isInteger(seconds) ? seconds : Number(seconds.toFixed(2))} s`;
   }
 
   function renderLive(session: Session, state: ControllerState): HTMLElement {
-    const root = el('div', { 'data-testid': 'live-root' });
+    const root = el('div', { 'data-testid': 'live-root', class: 'live-root', 'data-mode': session.mode });
     const { lo, hi } = rangeOf(session);
+    const finished = session.status === 'complete' || (session.mode === 'manual' && session.currentValue === session.finishValue);
+    root.dataset.finished = finished ? 'true' : 'false';
 
-    root.appendChild(el('div', { 'data-testid': 'current-value', class: 'current-value' }, formatValue(session.currentValue)));
-
-    // T4a V4: no rate here; the automatic controls show it on its own line
-    // (`auto-rate`), so this line fits the 300 px dock in both modes.
-    root.appendChild(el('div', { 'data-testid': 'progress-line', class: 'progress-line' }, progressLabel(session)));
-
-    const chip = chipFor(session);
-    const chipEl = el('div', { 'data-testid': 'status-chip', class: 'status-chip' });
-    applyChipToElement(chipEl, chip);
-    root.appendChild(chipEl);
-
-    root.appendChild(
-      el(
-        'div',
-        { 'data-testid': 'action-feedback', class: 'action-feedback' },
-        state.lastAction ? `${state.lastAction.label} ✓ ${state.lastAction.value}` : '',
-      ),
+    // Count block: label, the big number, "of 50", the bar, the chips.
+    const block = el('div', { class: 'live-count-block' });
+    const label = labelFor(state);
+    if (label !== '') block.appendChild(el('span', { 'data-testid': 'live-label', class: 'live-label' }, label));
+    const row = el('div', { class: 'live-count-row' });
+    row.appendChild(el('span', { 'data-testid': 'current-value', class: 'current-value' }, formatValue(session.currentValue)));
+    row.appendChild(el('span', { 'data-testid': 'live-of', class: 'live-of' }, `of ${formatValue(session.finishValue)}`));
+    // The short dock's one line under the number ("of 50, manual").
+    row.appendChild(
+      el('span', { 'data-testid': 'live-of-short', class: 'live-of-short' }, `of ${formatValue(session.finishValue)}, ${session.mode}`),
     );
+    block.appendChild(row);
+    const track = el('div', { class: 'live-progress', 'aria-hidden': 'true' });
+    const fill = el('div', { 'data-testid': 'live-progress-fill', class: 'live-progress-fill' });
+    fill.style.width = `${progressFillPct(session)}%`;
+    track.appendChild(fill);
+    block.appendChild(track);
+    const chips = el('div', { class: 'live-chips' });
+    chips.appendChild(el('span', { 'data-testid': 'chip-direction', class: 'live-chip' }, session.direction === 'up' ? 'Counting up' : 'Counting down'));
+    chips.appendChild(el('span', { 'data-testid': 'chip-mode', class: 'live-chip' }, session.mode === 'manual' ? 'Manual' : 'Automatic'));
+    if (finished) {
+      chips.appendChild(el('span', { 'data-testid': 'chip-state', class: 'live-chip live-chip-good' }, 'Finished'));
+    } else if (session.mode === 'automatic' && session.status === 'running') {
+      chips.appendChild(el('span', { 'data-testid': 'chip-state', class: 'live-chip live-chip-good' }, 'Running'));
+    } else if (session.mode === 'automatic' && session.status === 'paused') {
+      chips.appendChild(el('span', { 'data-testid': 'chip-state', class: 'live-chip' }, 'Paused'));
+    }
+    block.appendChild(chips);
+    // The old one-line summary, for screen readers and every check that
+    // reads it ("12 of 50 (24%), counting up, manual").
+    block.appendChild(el('div', { 'data-testid': 'progress-line', class: 'sr-only' }, progressLabel(session)));
+    root.appendChild(block);
 
-    // Task 2.10 (PRD §9, AC 23): the exact operator-facing hierarchy is
-    // readout -> +1/-1 (dominant primary pair) -> secondary row (Undo, Jump)
-    // -> [jump box / reset+end confirm boxes, near what triggered them] ->
-    // mode toggle -> automatic cluster (auto mode only; also owns Reverse —
-    // see item 2 below) -> Show/Hide -> a decorative divider -> Reset/End
-    // (small, muted, visibly less prominent than +1). Previously every
-    // control from -1 through End sat in one flat `.btn-row`, so a manual
-    // operator's most-frequent action (+1) had no more visual weight than
-    // the rarely-touched End button next to it.
-    root.appendChild(renderPrimaryControls(session, lo, hi));
-    root.appendChild(renderSecondaryControls(session));
+    renderedOffline = offlineNow();
+    if (renderedOffline) root.appendChild(renderOfflineCard());
+    if (finished) root.appendChild(renderFinishedCard(session));
 
-    if (ui.jumpOpen) root.appendChild(renderJumpBox(session, lo, hi));
+    const controls = el('div', { class: 'live-controls' });
+    if (session.mode === 'automatic') {
+      renderAutoControls(controls, session);
+    } else {
+      renderManualControls(controls, session, lo, hi, finished);
+    }
+    root.appendChild(controls);
 
-    root.appendChild(renderModeToggle(session));
+    root.appendChild(el('p', { 'data-testid': 'action-feedback', class: 'live-hint' }, lastLineText(session, state)));
 
-    // Reverse only makes sense once the engine itself is driving the count
-    // (controller clarification, item 2): a manual operator just clicks
-    // +1/-1 directly, so btn-reverse renders ONLY here, inside the
-    // automatic-only cluster — absent from the DOM entirely in manual mode,
-    // not merely CSS-hidden, so toBeVisible()/count() assertions stay
-    // unambiguous. Engine capability (the `reverse` command itself) is
-    // untouched; only this view's rendering condition changed.
-    if (session.mode === 'automatic') root.appendChild(renderAutoCluster(session));
+    root.appendChild(renderLiveFooter(session, finished));
 
-    root.appendChild(renderShowHideRow(session));
-
-    // Decorative only — the divider separates the utility controls above
-    // from the destructive pair below, so it carries no information a
-    // screen-reader user needs (the buttons either side already announce
-    // their own names).
-    root.appendChild(el('div', { 'data-testid': 'live-danger-divider', 'aria-hidden': 'true', class: 'live-danger-divider' }));
-    root.appendChild(renderDangerControls());
-
-    if (ui.resetConfirmOpen) root.appendChild(renderResetConfirm());
-    if (ui.endConfirmOpen) root.appendChild(renderEndConfirm());
-    // Task 3.3 — independent of jumpOpen/resetConfirmOpen/endConfirmOpen: a
-    // guarded Jump keeps the jump box open underneath this (both render
-    // together, the operator sees exactly what they're about to do); a
-    // guarded Reset shows this FIRST, then its own reset-confirm once
-    // acknowledged (see guardLiveSafety's Reset pending action).
-    if (ui.safetyConfirmOpen) root.appendChild(renderSafetyConfirm());
+    if (ui.jumpOpen) root.appendChild(renderJumpSheet(session, lo, hi));
+    if (ui.endConfirmOpen) root.appendChild(renderEndConfirm(session));
 
     return root;
   }
 
-  function renderPrimaryControls(session: Session, lo: number, hi: number): HTMLElement {
-    const row = el('div', { class: 'primary-row' });
-
-    // DOM order matters here (controller clarification, item 3): +1 first,
-    // so it is both the visually dominant button (see the CSS classes below)
-    // AND the first stop for keyboard/screen-reader navigation — the
-    // opposite of the original -1-first layout.
-    const plus = button('btn-plus', '+1', { disabled: session.currentValue === hi, extraClass: 'ctl-primary ctl-primary-dominant' });
-    plus.addEventListener('click', () => dispatch({ type: 'increment', nonce: generateNonce() }));
-    row.appendChild(plus);
-
-    const minus = button('btn-minus', '−1', { disabled: session.currentValue === lo, extraClass: 'ctl-primary' });
-    minus.addEventListener('click', () => dispatch({ type: 'decrement', nonce: generateNonce() }));
-    row.appendChild(minus);
-
-    return row;
+  // T8 (board "Live, not connected to OBS"): counting goes on through the
+  // local bus, so the overlay still gets each count (checked in real OBS,
+  // see the T8 report).
+  function renderOfflineCard(): HTMLElement {
+    const card = el('div', { 'data-testid': 'live-offline-card', class: 'live-card' });
+    // T8 V1: the keys travel over the OBS connection, so the card says the
+    // buttons work and the keys come back with OBS (no key hint meanwhile).
+    card.appendChild(el('span', { class: 'live-card-title' }, 'Counting still works with these buttons.'));
+    card.appendChild(el('span', { class: 'live-card-text' }, 'Your keys and the ON AIR light come back when OBS is connected again.'));
+    return card;
   }
 
-  function renderSecondaryControls(session: Session): HTMLElement {
-    const row = el('div', { class: 'btn-row' });
+  // T8 (board "Live, count finished").
+  function renderFinishedCard(session: Session): HTMLElement {
+    const card = el('div', { 'data-testid': 'live-finished-card', class: 'live-card live-card-good' });
+    const words = el('div', { class: 'live-card-words' });
+    words.appendChild(el('span', { class: 'live-card-title' }, `Reached ${session.finishValue}`));
+    const completion = session.completion;
+    const what =
+      completion.kind === 'hide'
+        ? 'It hides from the screen by itself.'
+        : completion.kind === 'holdThenHide'
+          ? `It stays on screen for ${completion.seconds ?? 0} s, then hides.`
+          : 'It stays on screen until you hide it.';
+    words.appendChild(
+      el('span', { class: 'live-card-text' }, `${what} You can change this in Setup, under When it reaches ${session.finishValue}.`),
+    );
+    card.appendChild(words);
+    return card;
+  }
 
-    const undo = button('btn-undo', 'Undo', { disabled: session.undoStack.length === 0 });
+  // The +1 key hint (T8 part 3): the key OBS really has for +1 when the
+  // script reports it, else the system's default; nothing when the key was
+  // cleared, or while OBS is not connected (the keys travel over the OBS
+  // connection, so a hint then would promise something that cannot work).
+  function plusKeyHint(): string | null {
+    if (offlineNow()) return null;
+    const hint = opts.plusKeyHint?.();
+    return hint === undefined ? null : hint;
+  }
+
+  function renderManualControls(controls: HTMLElement, session: Session, lo: number, hi: number, finished: boolean): void {
+    const atTop = session.currentValue === hi;
+    const plus = button('btn-plus', '', { disabled: atTop, extraClass: 'live-big' });
+    plus.setAttribute('aria-label', finished ? 'Add one, not available at the finish' : 'Add one');
+    plus.appendChild(el('span', { class: 'live-big-main' }, '+1'));
+    const hint = finished ? `Finished at ${session.finishValue}` : plusKeyHint();
+    if (hint) plus.appendChild(el('span', { 'data-testid': 'plus-key-hint', class: 'live-big-sub' }, hint));
+    plus.addEventListener('click', () => dispatch({ type: 'increment', nonce: generateNonce() }));
+    controls.appendChild(plus);
+
+    const grid = el('div', { class: 'live-grid' });
+    const minus = button('btn-minus', '−1', { disabled: session.currentValue === lo, extraClass: 'live-small live-small-num' });
+    minus.addEventListener('click', () => dispatch({ type: 'decrement', nonce: generateNonce() }));
+    grid.appendChild(minus);
+    grid.appendChild(renderUndoButton(session));
+    grid.appendChild(renderJumpButton());
+    controls.appendChild(grid);
+  }
+
+  function renderUndoButton(session: Session): HTMLButtonElement {
+    const undo = button('btn-undo', 'Undo', { disabled: session.undoStack.length === 0, extraClass: 'live-small' });
     undo.addEventListener('click', () => dispatch({ type: 'undo', nonce: generateNonce() }));
-    row.appendChild(undo);
+    return undo;
+  }
 
-    const jump = button('btn-jump', 'Jump');
+  function renderJumpButton(): HTMLButtonElement {
+    const jump = button('btn-jump', 'Jump to', { extraClass: 'live-small live-jump' });
     jump.addEventListener('click', () => {
       ui.jumpOpen = !ui.jumpOpen;
       ui.jumpValue = '';
@@ -1051,54 +1307,105 @@ export function mountLiveView(
         input?.focus();
       }
     });
-    row.appendChild(jump);
-
-    return row;
+    return jump;
   }
 
-  function renderShowHideRow(session: Session): HTMLElement {
-    const row = el('div', { class: 'btn-row' });
-
-    const showHide = button('btn-show-hide', session.overlayVisible ? 'Hide' : 'Show');
-    showHide.addEventListener('click', () => {
-      // Task 3.3 — only the SHOW side is guarded (brief: "Hide is never
-      // guarded" — hiding the overlay can never surprise the audience with a
-      // NEW visible change).
-      if (session.overlayVisible) {
-        dispatch({ type: 'hideOverlay', nonce: generateNonce() });
-        return;
-      }
-      guardLiveSafety(() => dispatch({ type: 'showOverlay', nonce: generateNonce() }));
+  function renderAutoControls(controls: HTMLElement, session: Session): void {
+    // One big button, as drawn: Pause while running, Start before the first
+    // count, Resume after a pause. Testids follow the action, so `auto-pause`
+    // and `auto-start` keep meaning what they always meant.
+    const running = session.status === 'running';
+    const complete = session.status === 'complete';
+    const big = running
+      ? button('auto-pause', '', { extraClass: 'live-big live-big-row' })
+      : button('auto-start', '', { disabled: complete, extraClass: 'live-big live-big-row' });
+    const icon = el('span', { class: running ? 'live-icon live-icon-pause' : 'live-icon live-icon-play', 'aria-hidden': 'true' });
+    big.appendChild(icon);
+    big.appendChild(el('span', { class: 'live-big-word' }, running ? 'Pause' : session.status === 'idle' ? 'Start' : 'Resume'));
+    big.addEventListener('click', () => {
+      if (running) dispatch({ type: 'pause', nonce: generateNonce() });
+      else dispatch({ type: session.status === 'idle' ? 'start' : 'resume', nonce: generateNonce() });
     });
-    row.appendChild(showHide);
+    controls.appendChild(big);
 
-    return row;
+    const speed = el('div', { class: 'live-speed' });
+    const slower = button('auto-slower', '−', { extraClass: 'live-small live-speed-btn' });
+    slower.setAttribute('aria-label', 'Slower');
+    slower.addEventListener('click', () => dispatch({ type: 'slower', nonce: generateNonce() }));
+    const faster = button('auto-faster', '+', { extraClass: 'live-small live-speed-btn' });
+    faster.setAttribute('aria-label', 'Faster');
+    faster.addEventListener('click', () => dispatch({ type: 'faster', nonce: generateNonce() }));
+    const readout = el('div', { class: 'live-speed-readout' });
+    readout.appendChild(el('span', { 'data-testid': 'auto-rate', class: 'live-speed-value' }, `1 every ${rateText(session.intervalSeconds)}`));
+    readout.appendChild(el('span', { class: 'live-speed-label' }, 'Speed'));
+    speed.append(slower, readout, faster);
+    controls.appendChild(speed);
+
+    const grid = el('div', { class: 'live-grid' });
+    // Reverse only exists while the engine drives the count (Task 2.10).
+    const reverse = button('btn-reverse', 'Reverse', { extraClass: 'live-small' });
+    reverse.addEventListener('click', () => dispatch({ type: 'reverse', nonce: generateNonce() }));
+    grid.appendChild(reverse);
+    grid.appendChild(renderUndoButton(session));
+    grid.appendChild(renderJumpButton());
+    controls.appendChild(grid);
   }
 
-  function renderDangerControls(): HTMLElement {
-    const row = el('div', { class: 'btn-row danger-row' });
-
-    const reset = button('btn-reset', 'Reset', { extraClass: 'ctl-small danger' });
-    reset.addEventListener('click', () => {
-      // Task 3.3 — Reset's guarded flow is two cheap steps in sequence: the
-      // live-safety confirm first (once per session), THEN this exact
-      // pre-existing reset-confirm — guardLiveSafety's pending action IS
-      // "open the reset confirm", never the reset itself.
-      guardLiveSafety(() => {
-        ui.resetConfirmOpen = true;
-        render();
+  // T8: the footer row. Left: the mode switch, or Start again at the finish,
+  // or What to check while OBS is not connected. Right: End count.
+  function renderLiveFooter(session: Session, finished: boolean): HTMLElement {
+    const foot = el('div', { class: 'live-footer' });
+    if (offlineNow()) {
+      const check = button('live-what-to-check', 'What to check', { extraClass: 'live-link live-link-warn' });
+      check.addEventListener('click', () => opts.openStatus?.());
+      foot.appendChild(check);
+    } else if (finished) {
+      foot.appendChild(renderStartAgainButton());
+    } else {
+      // Labelled by the action (2026-09-25 review, DOCKUX-8).
+      const toggle = button('mode-toggle', session.mode === 'manual' ? 'Switch to automatic' : 'Switch to manual', {
+        extraClass: 'live-link',
       });
-    });
-    row.appendChild(reset);
-
-    const end = button('btn-end', 'End', { extraClass: 'ctl-small danger' });
+      toggle.addEventListener('click', () =>
+        dispatch({ type: 'setMode', mode: session.mode === 'manual' ? 'automatic' : 'manual', nonce: generateNonce() }),
+      );
+      foot.appendChild(toggle);
+    }
+    const end = button('btn-end', 'End count', { extraClass: 'live-link live-link-danger' });
     end.addEventListener('click', () => {
+      // T8 part 4: End always opens its sheet, because it is also a choice
+      // (clear the overlay, or keep the last number up). On air the sheet
+      // says so and says what viewers will see.
+      ui.jumpOpen = false;
       ui.endConfirmOpen = true;
       render();
+      container.querySelector<HTMLButtonElement>('[data-testid="end-cancel"]')?.focus({ preventScroll: true });
     });
-    row.appendChild(end);
+    foot.appendChild(end);
+    return foot;
+  }
 
-    return row;
+  // T8: Start again (the old Reset, back to the start value), on the
+  // finished board's footer only (V2).
+  function renderStartAgainButton(extraClass = 'live-link'): HTMLButtonElement {
+    const reset = button('btn-reset', 'Start again', { extraClass });
+    reset.addEventListener('click', () => {
+      const session = controller.getState().session;
+      if (session === null) return;
+      ui.jumpOpen = false;
+      ui.jumpValue = '';
+      render();
+      // T8 part 4: off air, Start again acts at once; on air it asks first.
+      guard(
+        {
+          title: 'Start again on air?',
+          sees: `Viewers will see ${formatValue(session.currentValue)} change to ${formatValue(session.startValue)}.`,
+          go: 'Start again',
+        },
+        () => dispatch({ type: 'reset', nonce: generateNonce() }),
+      );
+    });
+    return reset;
   }
 
   function parseJumpValue(raw: string): number | null {
@@ -1107,180 +1414,141 @@ export function mountLiveView(
     return Number(trimmed);
   }
 
-  function renderJumpBox(session: Session, lo: number, hi: number): HTMLElement {
-    const box = el('div', { class: 'jump-box' });
+  function viewersCanSeeNow(): boolean {
+    const bar = currentBar();
+    return bar.kind === 'on-air';
+  }
 
-    const input = el('input', { 'data-testid': 'jump-input', type: 'text', inputmode: 'numeric' }) as HTMLInputElement;
+  // T8 (board "Live, jump to a number"): a sheet from the bottom over a dim
+  // backdrop. It is its own confirmation: when viewers can see the counter
+  // it says what they will see change.
+  function renderJumpSheet(session: Session, lo: number, hi: number): HTMLElement {
+    const layer = el('div', { 'data-testid': 'jump-sheet', class: 'sheet-layer' });
+    const backdrop = el('div', { class: 'sheet-backdrop', 'aria-hidden': 'true' });
+    backdrop.addEventListener('click', () => {
+      ui.jumpOpen = false;
+      ui.jumpValue = '';
+      render();
+    });
+    layer.appendChild(backdrop);
+    const box = el('div', { class: 'sheet sheet-jump', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'jump-title' });
+    box.appendChild(el('h2', { id: 'jump-title', class: 'sheet-title' }, 'Jump to a number'));
+
+    const field = el('div', { class: 'sheet-field' });
+    field.appendChild(el('label', { for: 'jump-input', class: 'sheet-label' }, 'New count'));
+    const input = el('input', { 'data-testid': 'jump-input', id: 'jump-input', type: 'text', inputmode: 'numeric', class: 'jump-input' }) as HTMLInputElement;
     input.value = ui.jumpValue;
     input.addEventListener('input', () => {
       ui.jumpValue = input.value;
-      // render()'s own captureFocus()/restoreFocus() (fix round 1, Critical
-      // 2) re-finds this same input by data-testid and restores both focus
-      // and the selection/cursor position — no manual refocus needed here.
       render();
     });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        const applyBtn = container.querySelector<HTMLButtonElement>('[data-testid="jump-apply"]');
-        applyBtn?.focus();
-      }
-    });
-    box.appendChild(input);
-
-    const parsed = parseJumpValue(ui.jumpValue);
-    const valid = parsed !== null && parsed >= lo && parsed <= hi;
-    box.appendChild(el('div', { 'data-testid': 'jump-preview' }, jumpPreviewText(session)));
-
-    if (ui.jumpValue.length > 0 && !valid) {
-      box.appendChild(el('div', { 'data-testid': 'jump-error', class: 'jump-error' }, `Enter a whole number between ${lo} and ${hi}`));
-    }
-
-    const apply = button('jump-apply', 'Apply', { disabled: !valid });
-    apply.addEventListener('click', () => {
-      if (parsed === null || !valid) return;
-      // Task 3.3 — validity is checked BEFORE the guard (an invalid jump was
-      // never going anywhere regardless); the guard only ever intercepts a
-      // jump that would actually apply.
-      guardLiveSafety(() => {
-        dispatch({ type: 'jump', value: parsed, nonce: generateNonce() });
+        container.querySelector<HTMLButtonElement>('[data-testid="jump-apply"]')?.focus();
+      } else if (e.key === 'Escape') {
         ui.jumpOpen = false;
         ui.jumpValue = '';
         render();
-      });
+      }
     });
-    box.appendChild(apply);
+    field.appendChild(input);
+    field.appendChild(el('span', { class: 'sheet-hint' }, `Any number from ${lo} to ${hi}.`));
+    box.appendChild(field);
 
-    return box;
-  }
+    const parsed = parseJumpValue(ui.jumpValue);
+    const valid = parsed !== null && parsed >= lo && parsed <= hi;
+    if (ui.jumpValue.length > 0 && !valid) {
+      box.appendChild(el('div', { 'data-testid': 'jump-error', class: 'jump-error' }, `Enter a whole number between ${lo} and ${hi}`));
+    }
+    const line = jumpLine(session, lo, hi);
+    if (line !== null) {
+      box.appendChild(
+        line.onAir
+          ? el('div', { 'data-testid': 'jump-on-air', class: 'sheet-warn' }, line.text)
+          : el('div', { 'data-testid': 'jump-preview', class: 'sheet-preview' }, line.text),
+      );
+    }
 
-  function renderResetConfirm(): HTMLElement {
-    const box = el('div', { 'data-testid': 'reset-confirm', class: 'confirm-box' });
-    box.appendChild(el('span', {}, 'Reset to start value?'));
-    const yes = button('reset-yes', 'Yes, reset');
-    yes.addEventListener('click', () => {
-      ui.resetConfirmOpen = false;
-      dispatch({ type: 'reset', nonce: generateNonce() });
-    });
-    const no = button('reset-no', 'Cancel');
-    no.addEventListener('click', () => {
-      ui.resetConfirmOpen = false;
+    const actions = el('div', { class: 'sheet-actions' });
+    const cancel = button('jump-cancel', 'Cancel', { extraClass: 'sheet-cancel' });
+    cancel.addEventListener('click', () => {
+      ui.jumpOpen = false;
+      ui.jumpValue = '';
       render();
     });
-    box.appendChild(yes);
-    box.appendChild(no);
-    return box;
+    const apply = button('jump-apply', valid ? `Jump to ${parsed}` : 'Jump', { disabled: !valid, extraClass: 'sheet-go' });
+    apply.addEventListener('click', () => {
+      if (parsed === null || !valid) return;
+      dispatch({ type: 'jump', value: parsed, nonce: generateNonce() });
+      ui.jumpOpen = false;
+      ui.jumpValue = '';
+      render();
+    });
+    actions.append(cancel, apply);
+    box.appendChild(actions);
+    // T8 V2: no Start again here. It stays on the finished screen; mid-count,
+    // jumping to the start number does the same.
+    layer.appendChild(box);
+    return layer;
   }
 
-  function renderEndConfirm(): HTMLElement {
-    const box = el('div', { 'data-testid': 'end-confirm', class: 'confirm-box' });
-    box.appendChild(el('span', {}, 'End session: keep the overlay showing its last value, or hide it?'));
-    const keep = button('end-keep', 'End, keep overlay');
-    keep.addEventListener('click', () => {
+  // T8 part 4: the End count sheet. Two ways out: the overlay clears, or the
+  // last number stays up. On air it says what viewers will see.
+  function renderEndConfirm(session: Session): HTMLElement {
+    const layer = el('div', { class: 'sheet-layer', 'data-testid': 'end-sheet' });
+    const backdrop = el('div', { class: 'sheet-backdrop' });
+    backdrop.addEventListener('click', () => {
       ui.endConfirmOpen = false;
-      dispatch({ type: 'endSession', keepOverlay: true, nonce: generateNonce() });
+      render();
     });
-    const hide = button('end-hide', 'End, hide overlay');
+    layer.appendChild(backdrop);
+    const box = el('div', {
+      class: 'sheet',
+      role: 'alertdialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'end-title',
+      'data-testid': 'end-confirm',
+    });
+    const onAir = onAirNow();
+    box.dataset.certain = 'true';
+    if (onAir) {
+      const head = el('div', { class: 'sheet-onair-head' });
+      head.appendChild(el('span', { class: 'sheet-onair-tag' }, 'ON AIR'));
+      box.appendChild(head);
+    }
+    box.appendChild(el('h2', { class: 'sheet-title', id: 'end-title' }, onAir ? 'End the count on air?' : 'End the count?'));
+    const v = formatValue(session.currentValue);
+    box.appendChild(
+      el(
+        'p',
+        { class: 'sheet-text', 'data-testid': 'end-text' },
+        onAir
+          ? `Viewers will see the counter leave the screen, or ${v} stay up if you keep it.`
+          : `The overlay clears, or keeps ${v} showing.`,
+      ),
+    );
+    const hide = button('end-hide', 'End and hide', { extraClass: 'sheet-go sheet-danger' });
     hide.addEventListener('click', () => {
       ui.endConfirmOpen = false;
       dispatch({ type: 'endSession', keepOverlay: false, nonce: generateNonce() });
     });
-    // 2026-09-25 review, item 1: a way back out, same as reset-no.
-    const cancel = button('end-cancel', 'Cancel');
+    const keep = button('end-keep', `End, keep ${v} showing`, { extraClass: 'sheet-cancel' });
+    keep.addEventListener('click', () => {
+      ui.endConfirmOpen = false;
+      dispatch({ type: 'endSession', keepOverlay: true, nonce: generateNonce() });
+    });
+    const actions = el('div', { class: 'sheet-actions sheet-actions-stack' });
+    actions.append(hide, keep);
+    box.appendChild(actions);
+    const cancel = button('end-cancel', 'Cancel', { extraClass: 'live-link' });
     cancel.addEventListener('click', () => {
       ui.endConfirmOpen = false;
       render();
     });
-    box.appendChild(keep);
-    box.appendChild(hide);
     box.appendChild(cancel);
-    return box;
-  }
-
-  // Task 3.3 (AC 14) — text is picked from the CURRENT tracker snapshot at
-  // render time (not one frozen when the guard first opened): both variants
-  // describe "why this is armed right now", and re-deriving it here is one
-  // fewer piece of state to keep in sync for the rare case that the
-  // underlying fact changes while the confirm happens to still be open.
-  function renderSafetyConfirm(): HTMLElement {
-    const snap = opts.liveStatus?.snapshot();
-    const studioModeOffVariant = snap !== undefined && snap.studioMode === false && mergedActiveFromSnapshot(snap) !== true;
-
-    const box = el('div', { 'data-testid': 'live-safety-confirm', class: 'confirm-box' });
-    box.appendChild(el('span', {}, studioModeOffVariant ? SAFETY_TEXT_STUDIO_OFF : SAFETY_TEXT_LIVE));
-
-    const proceed = button('safety-proceed', "Continue (don't ask again this session)");
-    proceed.addEventListener('click', () => {
-      safetyAcked = true;
-      ui.safetyConfirmOpen = false;
-      const action = pendingSafetyAction;
-      pendingSafetyAction = null;
-      // The pending action (dispatch(showOverlay/jump), or "open the reset
-      // confirm") always ends in its own render() — directly, or via
-      // dispatch()'s own unconditional one — so no extra render() is needed
-      // here beyond what running it already produces.
-      action?.();
-    });
-    const cancel = button('safety-cancel', 'Cancel');
-    cancel.addEventListener('click', () => {
-      // "Cancel does nothing" (brief) — the pending action is dropped
-      // entirely, never run, and acknowledgment is NOT granted: the very
-      // next guarded action re-opens this same confirm.
-      ui.safetyConfirmOpen = false;
-      pendingSafetyAction = null;
-      render();
-    });
-    box.appendChild(proceed);
-    box.appendChild(cancel);
-    return box;
-  }
-
-  function renderModeToggle(session: Session): HTMLElement {
-    const row = el('div', { class: 'mode-row' });
-    // Labelled by the action, like Show/Hide (2026-09-25 review, DOCKUX-8).
-    const label = session.mode === 'manual' ? 'Switch to Automatic' : 'Switch to Manual';
-    const toggle = button('mode-toggle', label);
-    toggle.addEventListener('click', () =>
-      dispatch({ type: 'setMode', mode: session.mode === 'manual' ? 'automatic' : 'manual', nonce: generateNonce() }),
-    );
-    row.appendChild(toggle);
-    return row;
-  }
-
-  function renderAutoCluster(session: Session): HTMLElement {
-    const cluster = el('div', { class: 'auto-cluster' });
-
-    // Reverse lives here, not in the primary/secondary rows above (Task 2.10,
-    // item 2): flipping direction is only ever meaningful while the ENGINE is
-    // advancing the count on its own, so this is the one place its render
-    // condition (session.mode === 'automatic') and its home in the layout are
-    // the same check.
-    const reverse = button('btn-reverse', 'Reverse');
-    reverse.addEventListener('click', () => dispatch({ type: 'reverse', nonce: generateNonce() }));
-    cluster.appendChild(reverse);
-
-    const startLabel = session.status === 'idle' ? 'Start counting' : 'Resume';
-    const start = button('auto-start', startLabel, { disabled: session.status === 'running' || session.status === 'complete' });
-    start.addEventListener('click', () =>
-      dispatch({ type: session.status === 'idle' ? 'start' : 'resume', nonce: generateNonce() }),
-    );
-    cluster.appendChild(start);
-
-    const pause = button('auto-pause', 'Pause', { disabled: session.status !== 'running' });
-    pause.addEventListener('click', () => dispatch({ type: 'pause', nonce: generateNonce() }));
-    cluster.appendChild(pause);
-
-    const faster = button('auto-faster', 'Faster');
-    faster.addEventListener('click', () => dispatch({ type: 'faster', nonce: generateNonce() }));
-    cluster.appendChild(faster);
-
-    const slower = button('auto-slower', 'Slower');
-    slower.addEventListener('click', () => dispatch({ type: 'slower', nonce: generateNonce() }));
-    cluster.appendChild(slower);
-
-    cluster.appendChild(el('div', { 'data-testid': 'auto-rate' }, `1 count every ${session.intervalSeconds}s`));
-
-    return cluster;
+    layer.appendChild(box);
+    return layer;
   }
 
   function onKeydown(e: KeyboardEvent): void {
@@ -1315,18 +1583,22 @@ export function mountLiveView(
     const value = find('current-value');
     const progress = find('progress-line');
     const undo = find<HTMLButtonElement>('btn-undo');
-    const plus = find<HTMLButtonElement>('btn-plus');
-    const minus = find<HTMLButtonElement>('btn-minus');
-    if (!value || !progress || !undo || !plus || !minus) return false;
+    if (!value || !progress || !undo) return false;
 
     const { lo, hi } = rangeOf(session);
     value.textContent = formatValue(session.currentValue);
     progress.textContent = progressLabel(session);
     undo.disabled = session.undoStack.length === 0;
-    plus.disabled = session.currentValue === hi;
-    minus.disabled = session.currentValue === lo;
-    const preview = find('jump-preview');
-    if (preview) preview.textContent = jumpPreviewText(session);
+    // T8: manual has +1/−1; automatic has neither. Both have the bar.
+    const plus = find<HTMLButtonElement>('btn-plus');
+    if (plus) plus.disabled = session.currentValue === hi;
+    const minus = find<HTMLButtonElement>('btn-minus');
+    if (minus) minus.disabled = session.currentValue === lo;
+    const fill = find('live-progress-fill');
+    if (fill) fill.style.width = `${progressFillPct(session)}%`;
+    const line = find('jump-preview') ?? find('jump-on-air');
+    const next = line ? jumpLine(session, lo, hi) : null;
+    if (line && next !== null) line.textContent = next.text;
     return true;
   }
 
@@ -1372,11 +1644,12 @@ export function mountLiveView(
     // no live-root state for a full rebuild to disturb.
     const showingConnectCard =
       controller.getState().session === null && !isConnected() && connectCardEnabled && !connectCardDismissed;
-    if (showingConnectCard) {
+    const offlineStale = controller.getState().session !== null && offlineNow() !== renderedOffline;
+    if (showingConnectCard || offlineStale) {
       render();
     } else {
       updateOverlayBanner();
-      updateStatusChip();
+      updateStatusBar();
     }
   }, BANNER_POLL_MS);
   document.addEventListener('keydown', onKeydown);
@@ -1387,10 +1660,10 @@ export function mountLiveView(
   // Task 3.2 — the tracker's own subscription is a SEPARATE trigger from the
   // 1s bannerPoll below: relay/ws facts can change at any moment (a bus
   // heartbeat, an Input*StateChanged event, a GetSourceActive poll landing),
-  // and reusing the same surgical, focus-safe updateStatusChip() path here
+  // and reusing the same surgical, focus-safe updateStatusBar() path here
   // means the chip reflects a change immediately rather than waiting out up
   // to one full BANNER_POLL_MS tick.
-  const unsubLiveStatus = opts.liveStatus?.subscribe(() => updateStatusChip());
+  const unsubLiveStatus = opts.liveStatus?.subscribe(() => updateStatusBar());
   const unsubIdentified = client?.on('identified', () => {
     // Ruling A item 1: every (re)identify re-seeds the shared scan, so this
     // mirror's verb is truthful from the first moment it is clickable.
@@ -1415,13 +1688,21 @@ export function mountLiveView(
   // Diagnostics tab activation, and around an action.
   const unsubOverlayScanLive = onOverlayScanChange(() => {
     if (destroyed) return;
-    if (container.querySelector('[data-testid="live-add-overlay"]')) render();
+    // T8 V3: the overlay block may be hidden (healthy overlay), so redraw
+    // whenever the before-a-count screen is up, not only when the button is.
+    if (container.querySelector('[data-testid="live-empty"]')) render();
   });
 
   if (client) void refreshOverlayScan(client);
   render();
 
   return {
+    refresh(): void {
+      render();
+    },
+    reloadPresets(): void {
+      if (controller.getState().session === null) loadIdlePresets();
+    },
     destroy(): void {
       destroyed = true;
       unsubController();

@@ -461,10 +461,8 @@ describe('transportRowState (diag-row-transport)', () => {
     expect(active).toEqual({ local: false, obsws: true });
     const row = transportRowState(active);
     expect(row.state).toBe('warn');
-    expect(row.text).toContain('OBS only');
-    expect(row.text).toContain('still require the OBS WebSocket connection');
-    // Hotkeys ride the same connection (Lua script -> InputSettingsChanged).
-    expect(row.text).toContain('keyboard shortcuts and Stream Deck');
+    expect(row.text).toContain('only through OBS');
+    expect(row.text).toContain('direct link isn’t working');
   });
 
   it("neither transport available is a fail reading 'not connected'", () => {
@@ -474,7 +472,9 @@ describe('transportRowState (diag-row-transport)', () => {
     expect(active).toEqual({ local: false, obsws: false });
     const row = transportRowState(active);
     expect(row.state).toBe('fail');
-    expect(row.text).toContain('not connected');
+    expect(row.text).toContain('can’t reach the overlay');
+    // Hotkeys ride the same connection (Lua script -> InputSettingsChanged).
+    expect(row.text).toContain('the keys and Stream Deck need the OBS connection');
   });
 
   it("both transports live is ok, and 'direct only' is deliberately ok too (the zero-OBS headline)", async () => {
@@ -484,7 +484,7 @@ describe('transportRowState (diag-row-transport)', () => {
     const bus = new Bus(client, 'dock', { localTransport: liveLocal });
 
     expect(transportRowState(bus.activeTransports())).toMatchObject({ state: 'ok' });
-    expect(transportRowState(bus.activeTransports()).text).toContain('direct + OBS');
+    expect(transportRowState(bus.activeTransports()).text).toContain('directly and through OBS');
 
     client.close();
     await vi.waitFor(() => {
@@ -492,6 +492,6 @@ describe('transportRowState (diag-row-transport)', () => {
     });
     const directOnly = transportRowState(bus.activeTransports());
     expect(directOnly.state).toBe('ok');
-    expect(directOnly.text).toContain('direct only');
+    expect(directOnly.text).toContain('reaches the overlay directly.');
   });
 });

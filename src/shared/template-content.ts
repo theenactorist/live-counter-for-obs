@@ -62,3 +62,19 @@ export function inlineContent(
   const label = template ?? '';
   return layout === 'textBefore' ? { before: label, after: '' } : { before: '', after: label };
 }
+
+/**
+ * T8 part 10: a look's stacked label (Centre, Corner badge) sits on its own
+ * line above a number that already shows the count, so `{count}` and the
+ * joiner beside it ("×", ":", "-") come out: "HALLELUJAH × {count}" reads
+ * "HALLELUJAH", as the boards draw it. Styles without a look keep
+ * substituteLabel's rule.
+ */
+export function lookStackedLabel(template: string | null): string {
+  if (template === null) return '';
+  if (!template.includes('{count}')) return template;
+  return template
+    .replace(/\s*[×:\u2013-]?\s*\{count\}\s*[×:\u2013-]?\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}

@@ -52,6 +52,7 @@
 //    ever visible to "protect" once the content is gone).
 //  - Animation triggers on VALUE CHANGE only, never on every broadcast (a
 //    heartbeat re-broadcast of an unchanged value must not re-animate).
+import { lookPlacement } from '../shared/overlay-looks.js';
 import type { Bus, BusMessage } from '../protocol/bus.js';
 import type { Session, StyleConfig, AnimationConfig, OverlayLayout } from '../engine/types.js';
 import type { OverlaySnapshot } from '../protocol/persistence.js';
@@ -315,6 +316,18 @@ export function mountOverlayRenderer(
   // shared module.
   function applyContainerAlignment(style: StyleConfig | null): void {
     const s = style ?? DEFAULT_STYLE;
+    // T8 part 7: a look places the counter itself (Lower third bottom left,
+    // Centre in the middle, Corner badge top right), its distance from the
+    // canvas edge as the container's padding.
+    if (s.look !== undefined) {
+      const place = lookPlacement(s.look);
+      container.style.justifyContent = place.h;
+      container.style.alignItems = place.v;
+      container.style.padding = `${place.marginPx}px`;
+      container.style.boxSizing = 'border-box';
+      return;
+    }
+    container.style.padding = '';
     container.style.justifyContent = s.alignH === 'left' ? 'flex-start' : s.alignH === 'right' ? 'flex-end' : 'center';
     container.style.alignItems = s.alignV === 'top' ? 'flex-start' : s.alignV === 'bottom' ? 'flex-end' : 'center';
   }

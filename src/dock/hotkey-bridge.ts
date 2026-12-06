@@ -18,7 +18,8 @@ export interface HotkeyBridgeDeps {
   dispatch: (cmd: Command) => ApplyResult;
   log: (event: string, detail?: string) => void;
   /** Fires on EVERY valid payload, including `hello` — feeds the diagnostics "last seen" staleness check. */
-  onBridgeSeen: () => void;
+  /** T8: receives the payload, so main.ts can read the key the script reports. */
+  onBridgeSeen: (payload: BridgePayload) => void;
 }
 
 /**
@@ -64,7 +65,7 @@ export function installHotkeyBridge(deps: HotkeyBridgeDeps): () => void {
       return;
     }
 
-    deps.onBridgeSeen();
+    deps.onBridgeSeen(payload);
     handleCommand(deps, payload);
   });
 }

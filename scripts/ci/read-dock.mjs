@@ -1,7 +1,7 @@
-// T6 (CI only): reads the Live Counter dock's Diagnostics rows from inside the
+// T6 (CI only): reads the Live Counter dock's Status rows from inside the
 // real OBS, through CEF's remote debugging port (OBS started with
 // --remote-debugging-port=9222). Waits until the OBS WebSocket row says
-// "Connected to OBS" and the Hotkeys row says "Hotkey bridge connected", or
+// "Connected to OBS" and the keys row says "Keys ready" (T8 part 6), or
 // gives up after the given number of seconds. Prints the rows; exit 0 when
 // both are connected. Never used on an operator's machine.
 //   node scripts/ci/read-dock.mjs <seconds>
@@ -43,7 +43,7 @@ while (Date.now() < deadline) {
     const dock = targets.find((t) => t.type === 'page' && t.url.includes(process.env.LC_DOCK_MATCH || '/live-counter/dock.html'));
     if (dock) {
       last = await evaluate(dock.webSocketDebuggerUrl);
-      if (last && last.ws.includes('Connected to OBS') && last.hotkeys.includes('Hotkey bridge connected')) {
+      if (last && last.ws.includes('Connected to OBS') && last.hotkeys.includes('Keys ready')) {
         console.log(JSON.stringify(last, null, 1));
         process.exit(0);
       }

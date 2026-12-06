@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  rangeOf, activeBoundary, initialDirection, isValidCountValue, isSession, isPreset,
+  rangeOf, activeBoundary, initialDirection, isValidCountValue, isSession, isPreset, isStyleConfig,
   MAX_VALUE, SESSION_SCHEMA_VERSION, PRESET_SCHEMA_VERSION, UNDO_DEPTH, SPEED_LEVELS,
 } from '../../src/engine/types.js';
 import type { Session, Preset } from '../../src/engine/types.js';
+import { DEFAULT_STYLE } from '../../src/shared/default-style.js';
 
 describe('constants', () => {
   it('match the locked schema versions and limits', () => {
@@ -301,5 +302,17 @@ describe('isPreset', () => {
     expect(isPreset({ ...goodPreset, style: null })).toBe(false);
     expect(isPreset({ ...goodPreset, animation: 'none' })).toBe(false);
     expect(isPreset({ ...goodPreset, completion: null })).toBe(false);
+  });
+});
+
+// T8 part 7: `look` is optional, so every style saved before it stays valid.
+describe('isStyleConfig: look (T8 part 7)', () => {
+  it('accepts a style with no look, and each of the three looks', () => {
+    expect(isStyleConfig(DEFAULT_STYLE)).toBe(true);
+    for (const look of ['lowerThird', 'centre', 'cornerBadge']) expect(isStyleConfig({ ...DEFAULT_STYLE, look })).toBe(true);
+  });
+  it('rejects an unknown look', () => {
+    expect(isStyleConfig({ ...DEFAULT_STYLE, look: 'banner' })).toBe(false);
+    expect(isStyleConfig({ ...DEFAULT_STYLE, look: null })).toBe(false);
   });
 });

@@ -55,7 +55,7 @@ test.describe('setup.html', () => {
 
     await expect(steps).toContainText('WebSocket Server Settings');
     await expect(steps).toContainText('Custom Browser Docks');
-    await expect(steps).toContainText('Diagnostics');
+    await expect(steps).toContainText('Status tab');
     // INSTALL-3: the password comes from OBS's Show Connect Info, and the
     // dock opens on the Live tab with its Connect to OBS card (main.ts
     // activates Live by default), so that is where the steps send it.

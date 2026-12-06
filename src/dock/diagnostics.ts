@@ -18,6 +18,7 @@
 // and therefore any operator text selection inside it, untouched) whenever
 // the current document selection intersects `diag-log` — see `updateLog()`
 // below.
+import type { OnAirConfirm } from './on-air-confirm.js';
 import type { ObsWsClient } from '../protocol/obsws-client.js';
 import type { Bus, BusMessage } from '../protocol/bus.js';
 import type { DockStorage, DockSettings } from '../protocol/persistence.js';
@@ -32,6 +33,7 @@ import { VERSION } from '../shared/version.js';
 import { CLIPBOARD_BLOCKED_TEXT, pasteIntoField } from './clipboard-keys.js';
 import { el, button, parsePort, DEFAULT_WS_PORT } from './views/dom.js';
 import { connectionSourceLine } from './installer-config.js';
+import { CONNECTION_GRACE_MS } from './connection-grace.js';
 
 export interface DiagnosticsViewHandle {
   destroy(): void;
@@ -40,6 +42,8 @@ export interface DiagnosticsViewHandle {
 }
 
 export interface MountDiagnosticsViewOptions {
+  /** T8 part 4: says what viewers will see when Reset everything runs on air. */
+  onAir?: OnAirConfirm;
   client: ObsWsClient;
   bus: Bus;
   storage: DockStorage;
@@ -82,6 +86,14 @@ export interface MountDiagnosticsViewOptions {
   bridgeSeenAt: () => number | null;
   /** Overrides the 90s hotkeys-row staleness threshold (test seam, mirrors `overlaySilenceMs`). */
   hotkeyStaleMs?: number;
+  /**
+   * T8: called after every checklist update with how many checks need the
+   * operator (rows in 'warn' or 'fail'). main.ts shows the dot on the Status
+   * tab from it, so the dot and the rows can never disagree.
+   */
+  onChecksChange?: (toCheck: number) => void;
+  /** T8 part 6: the key bound to +1, for "Keys ready (+1 is …)". */
+  keyHint?: () => string | null;
 }
 
 export type RowState = 'ok' | 'warn' | 'fail' | 'neutral';
@@ -100,20 +112,24 @@ const PROBE_KEY = 'lc.diag-probe.v1';
 const LOG_TAIL = 100;
 
 const WS_CONNECTED_TEXT = 'Connected to OBS';
-const WS_UNREACHABLE_TEXT = 'OBS WebSocket unreachable. Tools → WebSocket Server Settings → Enable, then check the port.';
+const WS_UNREACHABLE_TEXT =
+  'Not connected to OBS. In OBS, open Tools → WebSocket Server Settings, tick Enable WebSocket server, then check the port in Connection settings.';
 const WS_WRONG_PASSWORD_TEXT =
-  'Wrong password. Tools → WebSocket Server Settings → Show Connect Info, then update it in Settings below.';
-const OVERLAY_SEEN_TEXT = 'Overlay connected';
+  'OBS turned down the password. In OBS, open Tools → WebSocket Server Settings → Show Connect Info, then put the password in Connection settings below.';
+const OVERLAY_SEEN_TEXT = 'The overlay is connected';
 const OVERLAY_NOT_SEEN_TEXT =
-  'Overlay not seen. Add the overlay Browser Source (copy its URL below) or check that its scene is loaded.';
+  'The overlay hasn’t answered. Add it to a scene below, or open the scene it’s in.';
 // Task 2.13 — the direct panel<->overlay transport's own row. Always
 // suffixed with the SAME help text (item 5 of the brief: "document that in
 // the row's help text") regardless of which transports are currently up,
 // since persistence/LIVE/add-overlay's dependency on obs-websocket doesn't
 // change with the transport's own state.
-const TRANSPORT_LABEL = 'Panel ↔ overlay';
 const TRANSPORT_HELP_TEXT =
-  'Session persistence, LIVE status, Add overlay to scene, keyboard shortcuts and Stream Deck still require the OBS WebSocket connection.';
+  'Saving the count in OBS, LIVE, Add the overlay, the keys and Stream Deck need the OBS connection.';
+export const TRANSPORT_BOTH_TEXT = 'The panel reaches the overlay directly and through OBS.';
+export const TRANSPORT_LOCAL_TEXT = 'The panel reaches the overlay directly.';
+export const TRANSPORT_OBS_TEXT = 'The panel reaches the overlay only through OBS. Counting works, but the direct link isn’t working in this OBS.';
+export const TRANSPORT_NONE_TEXT = 'The panel can’t reach the overlay. Connect to OBS, or reopen the panel.';
 // Task 3.1 — the hotkey bridge's three real states, driven by
 // `bridgeSeenAt()` (main.ts's `bridgeLastSeenAt` closure, updated by
 // installHotkeyBridge's `onBridgeSeen` on every valid payload including the
@@ -122,16 +138,16 @@ const TRANSPORT_HELP_TEXT =
 // -> ok; seen once but gone quiet -> warn (the script may have been removed,
 // or OBS's Scripts list reloaded without it).
 const HOTKEYS_NEVER_SEEN_TEXT =
-  'Hotkey bridge not seen yet. If the script is missing, add counter-hotkeys.lua in Tools → Scripts. The keys come pre-set; change them in Settings → Hotkeys.';
+  'The keys haven’t been heard from yet. If the script is missing, add counter-hotkeys.lua in Tools → Scripts. The keys come set; change them in OBS Settings → Hotkeys.';
 // Hotkey presses reach the dock only as obs-websocket events (Lua script ->
 // the channel input's settings -> InputSettingsChanged), so with no
 // connection the install hint above would point at the wrong fix.
-const HOTKEYS_NEEDS_WS_TEXT = 'Keyboard shortcuts need the OBS connection above';
-const HOTKEYS_OK_TEXT = 'Hotkey bridge connected';
-const HOTKEYS_WARN_TEXT = 'Hotkey bridge silent. Was the script removed, or were OBS Scripts reloaded?';
-const STORAGE_OK_TEXT = 'Local storage is writable';
+const HOTKEYS_NEEDS_WS_TEXT = 'The keys need the OBS connection';
+export const HOTKEYS_OK_TEXT = 'Keys ready';
+const HOTKEYS_WARN_TEXT = 'The keys have gone quiet. Was the script removed, or were OBS Scripts reloaded?';
+const STORAGE_OK_TEXT = 'Count saved on this computer';
 const STORAGE_FAIL_TEXT =
-  'Local storage write failed. Settings and session may not be saved. Check browser storage permissions/quota.';
+  'This computer won’t let the panel save. Settings and the count may be lost when OBS closes.';
 // --- Task 2.14: Reset everything (PRD §9, AC 26) --------------------------
 // Operator feedback drove the Setup redesign this task otherwise belongs to,
 // but the guarded reset lives here (Diagnostics already owns "connection
@@ -186,7 +202,7 @@ const NAME_TAKEN_CODE_MATCH = 'code 601';
 const MAX_NAME_SUFFIX_ATTEMPTS = 50;
 
 export const ADD_OVERLAY_CREATE_LABEL = 'Add overlay to my scene';
-export const ADD_OVERLAY_FIX_LABEL = 'Fix overlay settings';
+export const ADD_OVERLAY_FIX_LABEL = 'Fix the overlay';
 export const ADD_OVERLAY_ATTACH_LABEL = 'Add overlay to this scene';
 // Neutral, non-committal label for every state in which the dock does not yet
 // know what clicking would do (scan in flight, scan inconclusive) — gate fix
@@ -270,16 +286,30 @@ const SHUTDOWN_LABEL = 'Shutdown source when not visible';
 const RESTART_LABEL = 'Refresh browser when scene becomes active';
 const MIN_RECOMMENDED_FPS = 30;
 
-function computeSettingsIssues(settings: Record<string, unknown>, baseWidth: number, baseHeight: number): string[] {
+// T8 part 10: obs-websocket's GetInputSettings leaves out every setting
+// still at its default, so a Browser Source left at OBS's own size has no
+// width or height at all. Read those as the browser source's defaults
+// (800 x 600, 30 fps), never as "width NaN".
+const BROWSER_SOURCE_DEFAULT_WIDTH = 800;
+const BROWSER_SOURCE_DEFAULT_HEIGHT = 600;
+const BROWSER_SOURCE_DEFAULT_FPS = 30;
+
+function settingNumber(value: unknown, fallback: number): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function computeSettingsIssues(settings: Record<string, unknown>, baseWidth: number, baseHeight: number): string[] {
   const issues: string[] = [];
-  const width = Number(settings.width);
+  const width = settingNumber(settings.width, BROWSER_SOURCE_DEFAULT_WIDTH);
   if (width !== baseWidth) issues.push(`width ${width}, expected ${baseWidth}`);
-  const height = Number(settings.height);
+  const height = settingNumber(settings.height, BROWSER_SOURCE_DEFAULT_HEIGHT);
   if (height !== baseHeight) issues.push(`height ${height}, expected ${baseHeight}`);
   if (settings.shutdown === true) issues.push(`"${SHUTDOWN_LABEL}" is on, expected off`);
   if (settings.restart_when_active === true) issues.push(`"${RESTART_LABEL}" is on, expected off`);
   if (settings.fps_custom === true) {
-    const fps = Number(settings.fps);
+    const fps = settingNumber(settings.fps, BROWSER_SOURCE_DEFAULT_FPS);
     if (fps < MIN_RECOMMENDED_FPS) issues.push(`fps ${fps}, expected ${MIN_RECOMMENDED_FPS} or higher`);
   }
   return issues;
@@ -301,7 +331,7 @@ function multiSourceWarningFor(matches: string[]): string | null {
 // source's URL is in a different folder from this dock. The installer moves
 // Live Counter into obs-studio/live-counter/ but leaves Browser Sources alone
 // (the scene stays the operator's choice), so an existing overlay keeps
-// pointing at the old copy until the operator clicks Fix overlay settings.
+// pointing at the old copy until the operator clicks Fix the overlay.
 export const OVERLAY_OLD_COPY_TEXT = 'The overlay points at an old copy of Live Counter.';
 
 /**
@@ -338,7 +368,7 @@ export function overlayPointsElsewhere(sourceUrl: string, dockUrl: string): bool
 // (`sceneItemEnabled === false`): the source is configured but invisible in
 // THIS scene, which would otherwise look like "nothing is wrong" everywhere
 // else in the checklist.
-export const OVERLAY_EYE_OFF_TEXT = "The source's eye is off in this scene (hidden in OBS)";
+export const OVERLAY_EYE_OFF_TEXT = 'The overlay is hidden in this scene. Click the eye next to it in Sources.';
 
 interface SceneListEntry {
   sceneName: string;
@@ -937,11 +967,12 @@ function hotkeysRowState(
   wsState: ObsWsClient['state'],
   seenAt: number | null,
   staleMs: number,
+  keyHint: string | null = null,
 ): { state: RowState; text: string } {
   if (wsState !== 'identified') return { state: 'warn', text: HOTKEYS_NEEDS_WS_TEXT };
   if (seenAt === null) return { state: 'neutral', text: HOTKEYS_NEVER_SEEN_TEXT };
   return Date.now() - seenAt <= staleMs
-    ? { state: 'ok', text: HOTKEYS_OK_TEXT }
+    ? { state: 'ok', text: keyHint ? `${HOTKEYS_OK_TEXT} (+1 is ${keyHint})` : HOTKEYS_OK_TEXT }
     : { state: 'warn', text: HOTKEYS_WARN_TEXT };
 }
 
@@ -954,10 +985,10 @@ function hotkeysRowState(
 // controller clarification's CEF-127-confirmation concern) even though
 // nothing is actually broken for the operator.
 export function transportRowState(active: { local: boolean; obsws: boolean }): { state: RowState; text: string } {
-  if (active.local && active.obsws) return { state: 'ok', text: `${TRANSPORT_LABEL}: direct + OBS. ${TRANSPORT_HELP_TEXT}` };
-  if (active.local) return { state: 'ok', text: `${TRANSPORT_LABEL}: direct only. ${TRANSPORT_HELP_TEXT}` };
-  if (active.obsws) return { state: 'warn', text: `${TRANSPORT_LABEL}: OBS only. ${TRANSPORT_HELP_TEXT}` };
-  return { state: 'fail', text: `${TRANSPORT_LABEL}: not connected. ${TRANSPORT_HELP_TEXT}` };
+  if (active.local && active.obsws) return { state: 'ok', text: TRANSPORT_BOTH_TEXT };
+  if (active.local) return { state: 'ok', text: `${TRANSPORT_LOCAL_TEXT} ${TRANSPORT_HELP_TEXT}` };
+  if (active.obsws) return { state: 'warn', text: TRANSPORT_OBS_TEXT };
+  return { state: 'fail', text: `${TRANSPORT_NONE_TEXT} ${TRANSPORT_HELP_TEXT}` };
 }
 
 // A real write+remove against the SAME localStorage the rest of the app
@@ -981,8 +1012,8 @@ interface RowHandle {
 }
 
 function buildRow(testid: string, label: string): RowHandle {
-  const row = el('div', { 'data-testid': testid, 'data-state': 'warn', class: 'diag-row' });
-  row.appendChild(el('span', { class: 'diag-row-label' }, label));
+  const row = el('li', { 'data-testid': testid, 'data-state': 'warn', class: 'diag-row', 'data-check': label });
+  row.appendChild(el('span', { class: 'diag-row-dot', 'aria-hidden': 'true' }));
   const textEl = el('span', { class: 'diag-row-text' });
   row.appendChild(textEl);
   return { row, textEl };
@@ -992,6 +1023,51 @@ function setRow(handle: RowHandle, state: RowState, text: string): void {
   handle.row.dataset.state = state;
   handle.textEl.textContent = text;
 }
+
+// T8 part 6 (board "Status"): the Status tab. A summary card (all good, or
+// "N things to check" with one plain line), each check as a row with its
+// fix, then three folds (Add the overlay to a scene, Connection settings,
+// Recent events), Copy details for a helper, the version and
+// Reset everything. Built once and toggled, as before; every check, fix and
+// testid the Diagnostics tab had stays.
+type StatusFoldKey = 'overlay' | 'connection' | 'events';
+const STATUS_FOLDS_KEY = 'lc.statusFolds.v1';
+
+function readStatusFolds(): Set<StatusFoldKey> {
+  try {
+    const raw = window.localStorage.getItem(STATUS_FOLDS_KEY);
+    const list: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(list)) return new Set();
+    return new Set(list.filter((k): k is StatusFoldKey => k === 'overlay' || k === 'connection' || k === 'events'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveStatusFolds(open: Set<StatusFoldKey>): void {
+  try {
+    window.localStorage.setItem(STATUS_FOLDS_KEY, JSON.stringify([...open]));
+  } catch {
+    // A full or blocked store only costs remembering the folds.
+  }
+}
+
+// The one plain line under "N things to check", most serious first: a store
+// that cannot save comes first because "Counting works" would not be the
+// whole truth, then the OBS connection, the overlay, the keys, the link.
+export const STATUS_ALL_GOOD_TITLE = 'All good';
+export const STATUS_ALL_GOOD_LINE = 'Counting, the overlay and the keys are ready.';
+// T8 V5 (Q11): until OBS first answers (or the grace period runs out), the
+// card says this rather than flash "2 things to check" while connecting.
+export const STATUS_CHECKING_TITLE = 'Checking';
+export const STATUS_CHECKING_LINE = 'Waiting for OBS to answer.';
+export const STATUS_CONN_NOT_CONNECTED = 'Not connected';
+const STATUS_LINE_STORAGE = 'Counting works, but this computer may not keep it after OBS closes.';
+const STATUS_LINE_WS = 'Counting works. Connect to OBS for the keys and LIVE.';
+const STATUS_LINE_OVERLAY = 'Counting works. Fix the overlay before you go live.';
+const STATUS_LINE_KEYS = 'Counting works. The keys need a look.';
+const STATUS_LINE_LINK = 'Counting works. The link to the overlay needs a look.';
+export const OVERLAY_MISSING_TEXT = 'The overlay isn’t in this scene yet.';
 
 export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnosticsViewOptions): DiagnosticsViewHandle {
   const silenceMs = opts.overlaySilenceMs ?? DEFAULT_OVERLAY_SILENCE_MS;
@@ -1011,22 +1087,137 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
 
   let copyConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const root = el('div', { 'data-testid': 'diagnostics-root', class: 'diagnostics-root' });
+  const openFolds = readStatusFolds();
+  const folds = new Map<StatusFoldKey, { details: HTMLDetailsElement; value: HTMLElement }>();
+  function fold(key: StatusFoldKey, title: string): { details: HTMLDetailsElement; body: HTMLElement; value: HTMLElement } {
+    const details = el('details', { 'data-testid': `status-fold-${key}`, class: 'status-fold' }) as HTMLDetailsElement;
+    details.open = openFolds.has(key);
+    const summary = el('summary', { class: 'status-fold-summary', 'data-testid': `status-fold-${key}-summary` });
+    summary.appendChild(el('span', { class: 'status-fold-title' }, title));
+    const value = el('span', { class: 'status-fold-value' });
+    summary.appendChild(value);
+    details.appendChild(summary);
+    const body = el('div', { class: 'status-fold-body' });
+    details.appendChild(body);
+    details.addEventListener('toggle', () => {
+      if (details.open) openFolds.add(key);
+      else openFolds.delete(key);
+      saveStatusFolds(openFolds);
+    });
+    folds.set(key, { details, value });
+    return { details, body, value };
+  }
+  function openFold(key: StatusFoldKey): void {
+    const f = folds.get(key);
+    if (f && !f.details.open) f.details.open = true;
+  }
+
+  const root = el('div', { 'data-testid': 'diagnostics-root', class: 'diagnostics-root status-root' });
   container.appendChild(root);
 
-  // --- Connection checklist -------------------------------------------------
-  root.appendChild(el('div', { class: 'diag-section-title' }, 'Connection checklist'));
-  const rowStorage = buildRow('diag-row-storage', 'Storage');
-  const rowWs = buildRow('diag-row-ws', 'OBS WebSocket');
-  const rowTransport = buildRow('diag-row-transport', 'Transport');
-  const rowOverlay = buildRow('diag-row-overlay', 'Overlay');
-  const rowHotkeys = buildRow('diag-row-hotkeys', 'Hotkeys');
-  const checklist = el('div', { 'data-testid': 'diagnostics-checklist', class: 'diag-checklist' });
-  checklist.append(rowStorage.row, rowWs.row, rowTransport.row, rowOverlay.row, rowHotkeys.row);
-  root.appendChild(checklist);
+  // --- Summary card ----------------------------------------------------
+  const summary = el('div', { 'data-testid': 'status-summary', class: 'status-summary', 'data-state': 'ok', role: 'status' });
+  const summaryIcon = el('span', { class: 'status-summary-icon', 'aria-hidden': 'true' });
+  // Static markup: a tick for all good, the board's triangle otherwise.
+  summaryIcon.innerHTML =
+    '<svg class="status-icon-ok" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>' +
+    '<svg class="status-icon-warn" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17.5v.01"/></svg>';
+  const summaryWords = el('div', { class: 'status-summary-words' });
+  const summaryTitle = el('span', { 'data-testid': 'status-summary-title', class: 'status-summary-title' }, STATUS_ALL_GOOD_TITLE);
+  const summaryLine = el('span', { 'data-testid': 'status-summary-line', class: 'status-summary-line' }, STATUS_ALL_GOOD_LINE);
+  summaryWords.append(summaryTitle, summaryLine);
+  summary.append(summaryIcon, summaryWords);
+  root.appendChild(summary);
 
-  // --- Settings (moved here from Task 2.5's always-visible minimal row) ----
-  root.appendChild(el('div', { class: 'diag-section-title' }, 'Settings'));
+  // --- Checks ----------------------------------------------------------
+  const rowWs = buildRow('diag-row-ws', 'OBS WebSocket');
+  const rowHotkeys = buildRow('diag-row-hotkeys', 'Hotkeys');
+  const rowStorage = buildRow('diag-row-storage', 'Storage');
+  const rowOverlay = buildRow('diag-row-overlay', 'Overlay');
+  const rowTransport = buildRow('diag-row-transport', 'Transport');
+  const checklist = el('ul', { 'data-testid': 'diagnostics-checklist', class: 'diag-checklist status-checks' });
+  // T8 V5: the transport row lives inside Connection settings (below);
+  // "The overlay is connected" stays in this list.
+  checklist.append(rowWs.row, rowHotkeys.row, rowStorage.row, rowOverlay.row);
+
+  // The overlay's own problems, each a row of its own: they can be true at
+  // the same time (Task 3.4), so each keeps its own testid. The one fix
+  // button moves to the first row that shows; it does what the button in
+  // "Add the overlay to a scene" does, and opens that fold.
+  function problemRow(testid: string, text = ''): { row: HTMLElement; textEl: HTMLElement } {
+    const row = el('li', { class: 'diag-row status-problem', 'data-state': 'warn' });
+    row.appendChild(el('span', { class: 'diag-row-dot', 'aria-hidden': 'true' }));
+    const body = el('div', { class: 'status-problem-body' });
+    const textEl = el('span', { 'data-testid': testid, class: 'diag-row-text' }, text);
+    body.appendChild(textEl);
+    row.appendChild(body);
+    row.hidden = true;
+    return { row, textEl };
+  }
+  const missingRow = problemRow('status-overlay-missing', OVERLAY_MISSING_TEXT);
+  const oldCopyRow = problemRow('add-overlay-old-copy', OVERLAY_OLD_COPY_TEXT);
+  const settingsIssuesRow = problemRow('add-overlay-settings-issues');
+  const eyeOffRow = problemRow('add-overlay-eye-off', OVERLAY_EYE_OFF_TEXT);
+  const multiSourceRow = problemRow('add-overlay-multi-source');
+  checklist.append(missingRow.row, oldCopyRow.row, settingsIssuesRow.row, eyeOffRow.row, multiSourceRow.row);
+  const rowFixBtn = button('status-overlay-fix', ADD_OVERLAY_FIX_LABEL, { extraClass: 'status-fix' });
+  root.appendChild(checklist);
+  const addOverlaySettingsIssues = settingsIssuesRow.textEl;
+  const addOverlayMultiSource = multiSourceRow.textEl;
+
+  // --- Fold: Add the overlay to a scene ----------------------------------
+  // Task 2.12 + Ruling A: the button is scan-driven ("Add overlay to my
+  // scene" when nothing exists, "Fix the overlay" with a confirmation
+  // naming what changes when one is in this scene, "Add overlay to this
+  // scene" when one is only in another). Busy state is a shared lock with
+  // the Live tab's mirror.
+  const overlayFold = fold('overlay', 'Add the overlay to a scene');
+  const addOverlayBtn = button('add-overlay', ADD_OVERLAY_CHECKING_LABEL);
+  overlayFold.body.appendChild(addOverlayBtn);
+  const addOverlayNote = el('div', { 'data-testid': 'add-overlay-note', class: 'diag-note' });
+  addOverlayNote.hidden = true;
+  overlayFold.body.appendChild(addOverlayNote);
+  overlayFold.body.appendChild(el('div', { 'data-testid': 'add-overlay-url-note', class: 'diag-note' }, ADD_OVERLAY_URL_NOTE));
+  const addOverlayRetryBtn = button('add-overlay-retry', 'Check again');
+  addOverlayRetryBtn.hidden = true;
+  overlayFold.body.appendChild(addOverlayRetryBtn);
+  const fixConfirmBox = el('div', { 'data-testid': 'add-overlay-fix-confirm', class: 'confirm-box' });
+  const fixConfirmText = el('span', { 'data-testid': 'add-overlay-fix-text' });
+  const fixApplyBtn = button('add-overlay-fix-apply', 'Apply');
+  const fixCancelBtn = button('add-overlay-fix-cancel', 'Cancel');
+  fixConfirmBox.append(fixConfirmText, fixApplyBtn, fixCancelBtn);
+  fixConfirmBox.hidden = true;
+  overlayFold.body.appendChild(fixConfirmBox);
+  const addOverlayConfirm = el('div', { 'data-testid': 'add-overlay-confirm', class: 'copy-confirm' });
+  addOverlayConfirm.hidden = true;
+  overlayFold.body.appendChild(addOverlayConfirm);
+  const addOverlayError = el('div', { 'data-testid': 'add-overlay-error', class: 'field-error' });
+  addOverlayError.hidden = true;
+  overlayFold.body.appendChild(addOverlayError);
+
+  // Ruling B: the manual path's address carries `?pw=`, unlike the one the
+  // button writes, so it says so.
+  overlayFold.body.appendChild(
+    el('div', { class: 'status-sub' }, 'Adding it by hand? Use this address in a Browser Source. It includes your WebSocket password.'),
+  );
+  const overlayUrlRow = el('div', { class: 'diag-url-row' });
+  const overlayUrlInput = el('input', {
+    'data-testid': 'diag-overlay-url',
+    type: 'text',
+    readonly: 'readonly',
+    'aria-label': 'Overlay address, with password',
+  }) as HTMLInputElement;
+  overlayUrlRow.appendChild(overlayUrlInput);
+  const copyOverlayUrlBtn = button('diag-copy-overlay-url', 'Copy overlay URL (with password)');
+  overlayUrlRow.appendChild(copyOverlayUrlBtn);
+  overlayFold.body.appendChild(overlayUrlRow);
+  root.appendChild(overlayFold.details);
+
+  // --- Fold: Connection settings -----------------------------------------
+  const connFold = fold('connection', 'Connection settings');
+  const connChecks = el('ul', { class: 'diag-checklist status-checks status-conn-checks' });
+  connChecks.appendChild(rowTransport.row);
+  connFold.body.appendChild(connChecks);
   const settingsRow = el('div', { class: 'settings-row' });
   const portLabel = el('label', {});
   portLabel.append('Port ');
@@ -1053,15 +1244,30 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
 
   const saveBtn = button('settings-save', 'Save');
   settingsRow.appendChild(saveBtn);
-  root.appendChild(settingsRow);
+  connFold.body.appendChild(settingsRow);
 
   const settingsError = el('div', { 'data-testid': 'diag-settings-error', class: 'field-error' });
   settingsError.hidden = true;
-  root.appendChild(settingsError);
+  connFold.body.appendChild(settingsError);
 
   const settingsPasteError = el('div', { 'data-testid': 'settings-paste-error', class: 'field-error' });
   settingsPasteError.hidden = true;
-  root.appendChild(settingsPasteError);
+  connFold.body.appendChild(settingsPasteError);
+
+  connFold.body.appendChild(el('div', { class: 'status-sub' }, 'This panel’s address, for adding it to OBS again'));
+  const dockUrlRow = el('div', { class: 'diag-url-row' });
+  const dockUrlInput = el('input', {
+    'data-testid': 'diag-dock-url',
+    type: 'text',
+    readonly: 'readonly',
+    'aria-label': 'Panel address',
+  }) as HTMLInputElement;
+  dockUrlInput.value = location.href;
+  dockUrlRow.appendChild(dockUrlInput);
+  const copyDockUrlBtn = button('diag-copy-dock-url', 'Copy dock URL');
+  dockUrlRow.appendChild(copyDockUrlBtn);
+  connFold.body.appendChild(dockUrlRow);
+  root.appendChild(connFold.details);
 
   portInput.addEventListener('input', () => {
     settingsPortRaw = portInput.value;
@@ -1070,19 +1276,13 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   passwordInput.addEventListener('input', () => {
     settingsPassword = passwordInput.value;
     // Review fix: the operator typing here IS them acting on a stale
-    // "Paste is blocked" hint — it must disappear immediately, not linger
-    // until they happen to click Paste again (which may never happen once
-    // they've already typed the value in by hand).
+    // "Paste is blocked" hint — it must disappear immediately.
     settingsPasteError.hidden = true;
     updateOverlayUrl();
   });
   saveBtn.addEventListener('click', () => {
     // Review fix: Save is the other moment a stale paste-error hint must
-    // clear — previously it only reset on a subsequent Paste click, so an
-    // invalid-port Save kept showing "Paste is blocked" right next to the
-    // unrelated port error, and a successful save only LOOKED clean because
-    // boot()'s reconnect happens to remount this whole view as a side
-    // effect (masking the same bug on the happy path).
+    // clear.
     settingsPasteError.hidden = true;
     const port = parsePort(portInput.value);
     if (port === null) {
@@ -1091,10 +1291,8 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       return;
     }
     settingsError.hidden = true;
-    // Task 3.0 (carry-forward fix wave) — a reset in flight refuses the
-    // save (main.ts's `resetInFlight` guard) and hands back a note instead
-    // of persisting/reconnecting; reuses this SAME box the port-validation
-    // error above already uses rather than a second inline-error element.
+    // Task 3.0 — a reset in flight refuses the save (main.ts's
+    // `resetInFlight` guard) and hands back a note instead.
     const refusal = opts.onSaveSettings(port, passwordInput.value);
     if (refusal !== null) {
       settingsError.hidden = false;
@@ -1103,12 +1301,9 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   });
 
   // OBS's Custom Browser Dock never delivers Cmd/Ctrl+V to page content, so
-  // this is the operator's only way to get a copied password into the field
-  // at all. On rejection (permission denied/unavailable), a read that never
-  // settles (B2: OBS's own dock, cut off by clipboard-keys.ts's
-  // readClipboardText() timeout) or an empty read, the field is left
-  // completely untouched and an inline hint takes over — never a silent
-  // no-op an operator could mistake for "it worked."
+  // this is the operator's only way to get a copied password into the field.
+  // On a blocked, unsettled or empty read the field is left untouched and an
+  // inline hint takes over — never a silent no-op.
   passwordPasteBtn.addEventListener('click', () => {
     settingsPasteError.hidden = true;
     void pasteIntoField(passwordInput, {
@@ -1116,108 +1311,65 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
         settingsPasteError.hidden = false;
         settingsPasteError.textContent = CLIPBOARD_BLOCKED_TEXT;
       },
-      // pasteIntoField() dispatches the 'input' event itself (not called
-      // directly) so the existing 'input' listener above — and any future
-      // one — updates state exactly as if the operator had typed it, with
-      // no separate code path to keep in sync.
       onFilled: () => {
         settingsPasteError.hidden = true;
       },
     });
   });
 
-  // --- Version ---------------------------------------------------------
-  root.appendChild(el('div', { 'data-testid': 'diag-version' }, `Version ${VERSION}`));
+  // --- Fold: Recent events -----------------------------------------------
+  const eventsFold = fold('events', 'Recent events');
+  const logEl = el('div', { 'data-testid': 'diag-log', class: 'diag-log' });
+  eventsFold.body.appendChild(logEl);
+  root.appendChild(eventsFold.details);
 
-  // --- URL generators --------------------------------------------------
-  // Ruling B: the two overlay URLs are DIFFERENT and must be labelled as
-  // such. This one is the MANUAL path — it carries `?pw=` so an operator who
-  // wants the websocket transport (richer status once Phase 3 lands LIVE
-  // detection) can paste it into a Browser Source themselves, accepting that
-  // OBS will persist the password in the scene collection. The `add-overlay`
-  // button below deliberately writes the OTHER, password-free URL.
-  root.appendChild(
-    el('div', { class: 'diag-section-title' }, 'Overlay URL for a Browser Source you add by hand (includes your password)'),
-  );
-  const overlayUrlRow = el('div', { class: 'diag-url-row' });
-  const overlayUrlInput = el('input', { 'data-testid': 'diag-overlay-url', type: 'text', readonly: 'readonly' }) as HTMLInputElement;
-  overlayUrlRow.appendChild(overlayUrlInput);
-  const copyOverlayUrlBtn = button('diag-copy-overlay-url', 'Copy overlay URL (with password)');
-  overlayUrlRow.appendChild(copyOverlayUrlBtn);
-  root.appendChild(overlayUrlRow);
+  // --- Footer: copy details, version, reset --------------------------------
+  const footer = el('div', { class: 'status-footer' });
+  const copyLogBtn = button('diag-copy-log', 'Copy details for a helper', { extraClass: 'status-copy' });
+  footer.appendChild(copyLogBtn);
+  const copyConfirm = el('span', { 'data-testid': 'copy-confirm', class: 'copy-confirm' }, 'Copied!');
+  copyConfirm.hidden = true;
+  // Review fold-in (L4 / AC 23): a denied clipboard write shows the
+  // select-to-copy fallback, never nothing.
+  const copyFallback = el('div', { 'data-testid': 'copy-fallback', class: 'field-error' }, COPY_BLOCKED_TEXT);
+  copyFallback.hidden = true;
+  footer.append(copyConfirm, copyFallback);
 
-  // --- Task 2.12 + gate fix wave (Ruling A): add overlay to scene ---------
-  // The operator-feedback-driven shortcut ("that's a lot of steps ... going
-  // to diagnostics etc"): once connected, skip manually adding + configuring
-  // a Browser Source entirely.
-  //
-  // The button is now SCAN-DRIVEN (Ruling A): a scene-aware detection pass
-  // runs at mount and on every identify, and the label/behaviour come from
-  // its verdict BEFORE the first click — "Add overlay to my scene" only when
-  // nothing exists anywhere, "Fix overlay settings" (with an explicit
-  // confirmation naming what changes) when one is already in THIS scene, and
-  // "Add overlay to this scene" when one exists only in another scene. Busy
-  // state remains a SHARED lock (`isAddOverlayBusy`/`onAddOverlayBusyChange`,
-  // module scope) so a click on the Live tab's mirror disables THIS button
-  // too, and vice versa.
-  root.appendChild(el('div', { class: 'diag-section-title' }, 'Add the overlay for me'));
-  const addOverlayBtn = button('add-overlay', ADD_OVERLAY_CHECKING_LABEL);
-  root.appendChild(addOverlayBtn);
-  const addOverlayNote = el('div', { 'data-testid': 'add-overlay-note', class: 'diag-note' });
-  addOverlayNote.hidden = true;
-  root.appendChild(addOverlayNote);
-  // T2: its own slot, like the three below, because it can be true with
-  // any of them, and it must never be folded into the "Overlay not rendering"
-  // banner or the scan-failed error, which mean different things.
-  const addOverlayOldCopy = el('div', { 'data-testid': 'add-overlay-old-copy', class: 'diag-note diag-note-warn' }, OVERLAY_OLD_COPY_TEXT);
-  addOverlayOldCopy.hidden = true;
-  root.appendChild(addOverlayOldCopy);
-  // Task 3.4 (AC 29/30) — three more note slots, each with its own stable
-  // testid, alongside the existing single-string `add-overlay-note` above
-  // (which stays reserved for the `attach` case's "already exists in X"
-  // text): a settings-mismatch list, the eye-off note, and the multi-source
-  // warning can all be true AT THE SAME TIME as each other (and independently
-  // of `note`), so folding them into one string would either lose one or
-  // force fragile substring assertions in tests.
-  const addOverlaySettingsIssues = el('div', { 'data-testid': 'add-overlay-settings-issues', class: 'diag-note diag-note-warn' });
-  addOverlaySettingsIssues.hidden = true;
-  root.appendChild(addOverlaySettingsIssues);
-  const addOverlayEyeOff = el('div', { 'data-testid': 'add-overlay-eye-off', class: 'diag-note diag-note-warn' }, OVERLAY_EYE_OFF_TEXT);
-  addOverlayEyeOff.hidden = true;
-  root.appendChild(addOverlayEyeOff);
-  const addOverlayMultiSource = el('div', { 'data-testid': 'add-overlay-multi-source', class: 'diag-note diag-note-warn' });
-  addOverlayMultiSource.hidden = true;
-  root.appendChild(addOverlayMultiSource);
-  root.appendChild(el('div', { 'data-testid': 'add-overlay-url-note', class: 'diag-note' }, ADD_OVERLAY_URL_NOTE));
-  const addOverlayRetryBtn = button('add-overlay-retry', 'Check again');
-  addOverlayRetryBtn.hidden = true;
-  root.appendChild(addOverlayRetryBtn);
-  // The Fix path's blocking confirmation (Ruling A item 3): built once and
-  // toggled, same as every other node in this view.
-  const fixConfirmBox = el('div', { 'data-testid': 'add-overlay-fix-confirm', class: 'confirm-box' });
-  const fixConfirmText = el('span', { 'data-testid': 'add-overlay-fix-text' });
-  const fixApplyBtn = button('add-overlay-fix-apply', 'Apply');
-  const fixCancelBtn = button('add-overlay-fix-cancel', 'Cancel');
-  fixConfirmBox.append(fixConfirmText, fixApplyBtn, fixCancelBtn);
-  fixConfirmBox.hidden = true;
-  root.appendChild(fixConfirmBox);
-  const addOverlayConfirm = el('div', { 'data-testid': 'add-overlay-confirm', class: 'copy-confirm' });
-  addOverlayConfirm.hidden = true;
-  root.appendChild(addOverlayConfirm);
-  const addOverlayError = el('div', { 'data-testid': 'add-overlay-error', class: 'field-error' });
-  addOverlayError.hidden = true;
-  root.appendChild(addOverlayError);
+  const footLine = el('div', { class: 'status-foot-line' });
+  footLine.appendChild(el('span', { 'data-testid': 'diag-version', class: 'status-version' }, `Version ${VERSION}`));
+  const resetAllBtn = button('diag-reset-all', 'Reset everything', { extraClass: 'status-reset' });
+  footLine.appendChild(resetAllBtn);
+  footer.appendChild(footLine);
 
-  /** The port the URL PREVIEW above is showing right now — add-overlay must write from the same source of truth (review fold-in: the preview tracked keystrokes while the write used the mount-time value). */
+  const resetAllConfirmBox = el('div', { 'data-testid': 'diag-reset-all-confirm', class: 'confirm-box' });
+  resetAllConfirmBox.appendChild(el('span', {}, RESET_ALL_WARNING_TEXT));
+  // T8 part 4: on air, the confirm also says what viewers will see.
+  const resetAllOnAir = el('div', { 'data-testid': 'reset-all-on-air', class: 'sheet-warn' });
+  resetAllOnAir.hidden = true;
+  resetAllConfirmBox.appendChild(resetAllOnAir);
+  const resetAllConfirmBtn = button('reset-all-confirm', 'Yes, reset everything');
+  const resetAllCancelBtn = button('reset-all-cancel', 'Cancel');
+  resetAllConfirmBox.append(resetAllConfirmBtn, resetAllCancelBtn);
+  resetAllConfirmBox.hidden = true;
+  footer.appendChild(resetAllConfirmBox);
+
+  // Shown once, right after a reset-all reboot lands back on this pane — an
+  // in-memory flag passed through this mount's options, since storage was
+  // just wiped.
+  const resetAllDone = el('div', { 'data-testid': 'diag-reset-done', class: 'copy-confirm' }, RESET_ALL_DONE_TEXT);
+  resetAllDone.hidden = !(opts.justReset ?? false);
+  footer.appendChild(resetAllDone);
+  root.appendChild(footer);
+
+  /** The port the URL PREVIEW is showing right now — add-overlay must write from the same source of truth. */
   function currentPort(): number {
     return parsePort(settingsPortRaw) ?? opts.initialSettings.wsPort;
   }
 
-  // Whether `add-overlay-error` is currently showing the SCAN's own
-  // inconclusive message (as opposed to an action's error) — so a later,
-  // successful scan clears it without also wiping an action error the
-  // operator still needs to read.
+  // Whether `add-overlay-error` is showing the SCAN's own inconclusive
+  // message (as opposed to an action's error).
   let scanErrorShown = false;
+
 
   function updateAddOverlayUi(): void {
     const state = addOverlayButtonState(opts.client);
@@ -1225,15 +1377,16 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     addOverlayBtn.disabled = state.disabled;
     addOverlayNote.hidden = state.note === null;
     addOverlayNote.textContent = state.note ?? '';
-    addOverlayOldCopy.hidden = !state.oldCopy;
-    // Task 3.4 (AC 29/30) — same shared-state derivation the button label
-    // itself comes from, so this note can never disagree with what the
-    // button is about to do.
-    addOverlaySettingsIssues.hidden = state.settingsIssues.length === 0;
-    addOverlaySettingsIssues.textContent = state.settingsIssues.join('; ');
-    addOverlayEyeOff.hidden = !state.eyeOff;
-    addOverlayMultiSource.hidden = state.multiSourceWarning === null;
+    // Task 3.4 (AC 29/30) — the same shared state the button label comes
+    // from, so a row can never disagree with what the button will do.
+    oldCopyRow.row.hidden = !state.oldCopy;
+    settingsIssuesRow.row.hidden = state.settingsIssues.length === 0;
+    addOverlaySettingsIssues.textContent =
+      state.settingsIssues.length === 0 ? '' : `The overlay’s settings need fixing: ${state.settingsIssues.join('; ')}`;
+    eyeOffRow.row.hidden = !state.eyeOff;
+    multiSourceRow.row.hidden = state.multiSourceWarning === null;
     addOverlayMultiSource.textContent = state.multiSourceWarning ?? '';
+    missingRow.row.hidden = !(state.intent === 'create' || state.intent === 'attach');
     addOverlayRetryBtn.hidden = !state.retry;
     if (state.retryMessage !== null) {
       addOverlayError.hidden = false;
@@ -1243,19 +1396,89 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       addOverlayError.hidden = true;
       scanErrorShown = false;
     }
-    // A confirmation that is no longer about the current verdict (the scene
-    // changed under it, or the scan re-ran) must not linger with an Apply
-    // button that would now do something else.
+    // A confirmation that is no longer about the current verdict must not
+    // linger with an Apply button that would now do something else.
     if (state.intent !== 'fix') fixConfirmBox.hidden = true;
+
+    // The row's fix: in the first problem row that the button can fix.
+    const fixable =
+      state.intent === 'fix'
+        ? [oldCopyRow, settingsIssuesRow].find((r) => !r.row.hidden)
+        : state.intent !== null && !missingRow.row.hidden
+          ? missingRow
+          : undefined;
+    if (fixable) {
+      rowFixBtn.textContent = state.intent === 'fix' ? ADD_OVERLAY_FIX_LABEL : state.label;
+      rowFixBtn.disabled = state.disabled;
+      const body = fixable.row.querySelector('.status-problem-body');
+      if (body && rowFixBtn.parentElement !== body) body.appendChild(rowFixBtn);
+      rowFixBtn.hidden = false;
+    } else {
+      rowFixBtn.hidden = true;
+    }
+    // T8 V5: the fold rows show only their chevron (no cut-off summaries).
   }
 
-  const unsubAddOverlayBusy = onAddOverlayBusyChange(() => updateAddOverlayUi());
-  const unsubOverlayScan = onOverlayScanChange(() => updateAddOverlayUi());
-  // Ruling A item 1: seed the verdict at mount and on every (re)identify, so
-  // the label is truthful before the operator's first click rather than after
-  // their first mutation.
+  const unsubAddOverlayBusy = onAddOverlayBusyChange(() => {
+    updateAddOverlayUi();
+    reportChecks();
+  });
+  const unsubOverlayScan = onOverlayScanChange(() => {
+    updateAddOverlayUi();
+    reportChecks();
+  });
+  // Ruling A item 1: seed the verdict at mount and on every (re)identify.
   const unsubScanOnIdentify = opts.client.on('identified', () => {
     void refreshOverlayScan(opts.client);
+  });
+
+  // T8 part 6 (T6 Q3): the overlay's rows refresh by themselves when OBS
+  // says its settings, its eye or the scene changed, with no Check again.
+  // The command channel's own InputSettingsChanged (every key press) is not
+  // about the overlay, so only overlay sources count. Bursts coalesce, and
+  // an event during a scan asks for one more scan after it.
+  let rescanTimer: ReturnType<typeof setTimeout> | null = null;
+  function scheduleRescan(): void {
+    if (rescanTimer !== null) clearTimeout(rescanTimer);
+    rescanTimer = setTimeout(() => {
+      rescanTimer = null;
+      if (isOverlayScanInFlight()) {
+        void refreshOverlayScan(opts.client).then(() => refreshOverlayScan(opts.client));
+      } else {
+        void refreshOverlayScan(opts.client);
+      }
+    }, 250);
+  }
+  const unsubObsEvents = opts.client.onEvent((eventType, eventData) => {
+    const data = (eventData ?? {}) as Record<string, unknown>;
+    const scan = getOverlayScan(opts.client);
+    const matches = scan !== null && scan.status !== 'unknown' ? scan.allMatches : [];
+    const isOverlayName = (n: unknown): boolean => typeof n === 'string' && matches.includes(n);
+    switch (eventType) {
+      case 'InputSettingsChanged': {
+        const settings = data.inputSettings as Record<string, unknown> | undefined;
+        const url = typeof settings?.url === 'string' ? settings.url : '';
+        if (isOverlayName(data.inputName) || url.includes(OVERLAY_URL_MARKER)) scheduleRescan();
+        break;
+      }
+      case 'InputCreated':
+        if (data.inputKind === BROWSER_SOURCE_KIND) scheduleRescan();
+        break;
+      case 'InputRemoved':
+      case 'InputNameChanged':
+        if (isOverlayName(data.inputName) || isOverlayName(data.oldInputName)) scheduleRescan();
+        break;
+      case 'SceneItemEnableStateChanged':
+      case 'SceneItemCreated':
+      case 'SceneItemRemoved':
+        if (scan !== null && scan.status !== 'unknown' && data.sceneName === scan.sceneName) scheduleRescan();
+        break;
+      case 'CurrentProgramSceneChanged':
+        scheduleRescan();
+        break;
+      default:
+        break;
+    }
   });
 
   function applyAddOverlayResult(result: AddOverlayResult): void {
@@ -1275,21 +1498,17 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     addOverlayConfirm.hidden = true;
     addOverlayError.hidden = true;
     fixConfirmBox.hidden = true;
-    // runAddOverlay() flips the shared busy lock SYNCHRONOUSLY before it
-    // returns (see setAddOverlayBusy in the module-level implementation
-    // above), which fires the onAddOverlayBusyChange subscription above — so
-    // this button (and the Live tab's mirror, if mounted) is already showing
-    // disabled by the time this line finishes.
+    // runAddOverlay() flips the shared busy lock synchronously, which
+    // disables this button and the Live tab's mirror at once.
     void runAddOverlay(opts.client, intent, currentPort()).then(applyAddOverlayResult);
   }
 
-  addOverlayBtn.addEventListener('click', () => {
+  function onAddOverlayClick(): void {
     const state = addOverlayButtonState(opts.client);
     if (state.intent === null) return;
     if (state.intent === 'fix') {
-      // Ruling A item 3: the ONLY mutating path that reconfigures a source
-      // the operator already owns names exactly what it will change first,
-      // and issues nothing until Apply.
+      // Ruling A item 3: the only path that reconfigures a source the
+      // operator already owns names exactly what it will change first.
       const scan = getOverlayScan(opts.client);
       addOverlayConfirm.hidden = true;
       addOverlayError.hidden = true;
@@ -1298,6 +1517,13 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       return;
     }
     startAddOverlay(state.intent);
+  }
+  addOverlayBtn.addEventListener('click', onAddOverlayClick);
+  rowFixBtn.addEventListener('click', () => {
+    // The result and any confirmation show in the fold, so open it.
+    openFold('overlay');
+    onAddOverlayClick();
+    (fixConfirmBox.hidden ? addOverlayBtn : fixConfirmBox).scrollIntoView({ block: 'nearest' });
   });
   fixApplyBtn.addEventListener('click', () => startAddOverlay('fix'));
   fixCancelBtn.addEventListener('click', () => {
@@ -1308,26 +1534,11 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     void refreshOverlayScan(opts.client);
   });
 
-  root.appendChild(el('div', { class: 'diag-section-title' }, 'Dock URL (for re-adding)'));
-  const dockUrlRow = el('div', { class: 'diag-url-row' });
-  const dockUrlInput = el('input', { 'data-testid': 'diag-dock-url', type: 'text', readonly: 'readonly' }) as HTMLInputElement;
-  dockUrlInput.value = location.href;
-  dockUrlRow.appendChild(dockUrlInput);
-  const copyDockUrlBtn = button('diag-copy-dock-url', 'Copy dock URL');
-  dockUrlRow.appendChild(copyDockUrlBtn);
-  root.appendChild(dockUrlRow);
-
-  const copyConfirm = el('span', { 'data-testid': 'copy-confirm', class: 'copy-confirm' }, 'Copied!');
-  copyConfirm.hidden = true;
-  root.appendChild(copyConfirm);
-  // Review fold-in (L4 / AC 23): a DENIED clipboard write used to produce no
-  // visible change whatsoever — the "no false success" half of AC 23 held,
-  // but the "surfaces the select-to-copy fallback" half did not. In an OBS
-  // CEF dock (the exact environment these buttons exist for) that left the
-  // operator clicking Copy with zero feedback on the manual setup path.
-  const copyFallback = el('div', { 'data-testid': 'copy-fallback', class: 'field-error' }, COPY_BLOCKED_TEXT);
-  copyFallback.hidden = true;
-  root.appendChild(copyFallback);
+  /** Copied / Copy blocked show under the button that was pressed. */
+  function placeCopyNotes(after: HTMLElement): void {
+    const anchor = after.closest('.diag-url-row') ?? after;
+    if (anchor.nextElementSibling !== copyConfirm) anchor.after(copyConfirm, copyFallback);
+  }
 
   function showCopyConfirm(): void {
     copyFallback.hidden = true;
@@ -1353,12 +1564,12 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       sel?.removeAllRanges();
       sel?.addRange(range);
     } catch {
-      // Selection is a nicety on top of the visible hint — never let it be
-      // the reason the hint itself fails to appear.
+      // Selection is a nicety on top of the visible hint.
     }
   }
 
-  async function copyText(text: string, fallbackSource: HTMLInputElement | HTMLElement): Promise<void> {
+  async function copyText(text: string, fallbackSource: HTMLInputElement | HTMLElement, pressed: HTMLElement): Promise<void> {
+    placeCopyNotes(pressed);
     copyFallback.hidden = true;
     try {
       await navigator.clipboard.writeText(text);
@@ -1371,10 +1582,10 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   }
 
   copyOverlayUrlBtn.addEventListener('click', () => {
-    void copyText(overlayUrlInput.value, overlayUrlInput);
+    void copyText(overlayUrlInput.value, overlayUrlInput, copyOverlayUrlBtn);
   });
   copyDockUrlBtn.addEventListener('click', () => {
-    void copyText(dockUrlInput.value, dockUrlInput);
+    void copyText(dockUrlInput.value, dockUrlInput, copyDockUrlBtn);
   });
 
   function updateOverlayUrl(): void {
@@ -1383,21 +1594,8 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     overlayUrlInput.value = overlayUrlFor(port, settingsPassword);
   }
 
-  // --- Event log -------------------------------------------------------
-  root.appendChild(el('div', { class: 'diag-section-title' }, 'Event log'));
-  const logEl = el('div', { 'data-testid': 'diag-log', class: 'diag-log' });
-  root.appendChild(logEl);
-  const copyLogBtn = button('diag-copy-log', 'Copy diagnostics');
-  root.appendChild(copyLogBtn);
-
-  // Review fix (Minor 5): a text selection the operator made inside the log
-  // (to copy a specific line, say) must survive the next poll tick instead
-  // of being silently destroyed by a `textContent = ''` rebuild mid-
-  // selection. `document.getSelection()`'s anchor node is the one reliable
-  // signal available without tracking selection state ourselves — if it
-  // sits inside `logEl`, skip the rebuild entirely this tick; the next
-  // tick (or the next explicit refresh(), e.g. after the selection is
-  // cleared) picks up whatever changed in the meantime.
+  // Review fix (Minor 5): a selection the operator made inside the log must
+  // survive the next poll tick.
   function selectionIntersectsLog(): boolean {
     const sel = document.getSelection();
     if (!sel || sel.rangeCount === 0) return false;
@@ -1420,15 +1618,11 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       ['OBS WebSocket', rowWs],
       ['Transport', rowTransport],
       ['Overlay', rowOverlay],
-      // Task 3.1 — now a real, checked row: mirrors its actual state like
-      // every other line instead of a fixed "not built yet" placeholder.
       ['Hotkeys', rowHotkeys],
     ];
     const checklistText = rows.map(([label, r]) => `${label}: ${r.row.dataset.state}. ${r.textEl.textContent}`).join('\n');
-    // Task 3.4 (AC 29/30) — the same shared add-overlay state the visible
-    // notes above render from, folded into the copyable dump so a remote
-    // helper reading a pasted report sees the exact same mismatches/warnings
-    // the operator sees on screen.
+    // Task 3.4 (AC 29/30) — the same shared state the rows render from, so a
+    // remote helper sees the exact mismatches the operator sees.
     const addOverlayState = addOverlayButtonState(opts.client);
     const overlayDiagLines: string[] = [];
     if (addOverlayState.oldCopy) overlayDiagLines.push(OVERLAY_OLD_COPY_TEXT);
@@ -1440,6 +1634,8 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     const lines = opts.storage.readLog().slice(-LOG_TAIL).reverse();
     return [
       `Live Counter diagnostics, v${VERSION}`,
+      '',
+      `Summary: ${summaryTitle.textContent ?? ''}. ${summaryLine.textContent ?? ''}`,
       '',
       checklistText,
       // T2: whether the port and password came from the installer's
@@ -1453,34 +1649,18 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   }
 
   copyLogBtn.addEventListener('click', () => {
-    // The log element itself is the manual fallback here — it holds the same
-    // lines the copied text does, and it is already selectable.
-    void copyText(buildDiagnosticsText(), logEl);
+    // The log is the manual fallback: it holds the same lines and is
+    // selectable. Open its fold so the selection can be seen.
+    if (!navigator.clipboard) openFold('events');
+    void copyText(buildDiagnosticsText(), logEl, copyLogBtn).then(() => {
+      if (!copyFallback.hidden) openFold('events');
+    });
   });
 
-  // --- Task 2.14: Reset everything (PRD §9, AC 26) -----------------------
-  root.appendChild(el('div', { class: 'diag-section-title' }, 'Reset'));
-  const resetAllBtn = button('diag-reset-all', 'Reset everything');
-  root.appendChild(resetAllBtn);
-
-  const resetAllConfirmBox = el('div', { 'data-testid': 'diag-reset-all-confirm', class: 'confirm-box' });
-  resetAllConfirmBox.appendChild(el('span', {}, RESET_ALL_WARNING_TEXT));
-  const resetAllConfirmBtn = button('reset-all-confirm', 'Yes, reset everything');
-  const resetAllCancelBtn = button('reset-all-cancel', 'Cancel');
-  resetAllConfirmBox.append(resetAllConfirmBtn, resetAllCancelBtn);
-  resetAllConfirmBox.hidden = true;
-  root.appendChild(resetAllConfirmBox);
-
-  // Shown once, right after a reset-all reboot lands back on this same
-  // Diagnostics pane (main.ts's boot() never touches tab activation) — a
-  // plain in-memory flag passed through THIS mount's own options, not
-  // anything persisted, since the whole point is that storage was just
-  // wiped.
-  const resetAllDone = el('div', { 'data-testid': 'diag-reset-done', class: 'copy-confirm' }, RESET_ALL_DONE_TEXT);
-  resetAllDone.hidden = !(opts.justReset ?? false);
-  root.appendChild(resetAllDone);
-
   resetAllBtn.addEventListener('click', () => {
+    const onAir = opts.onAir?.onAir() ?? false;
+    resetAllOnAir.hidden = !onAir;
+    resetAllOnAir.textContent = onAir && opts.onAir ? opts.onAir.line('Viewers will see the counter leave the screen.') : '';
     resetAllConfirmBox.hidden = false;
   });
   resetAllCancelBtn.addEventListener('click', () => {
@@ -1488,17 +1668,9 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   });
   resetAllConfirmBtn.addEventListener('click', () => {
     resetAllConfirmBox.hidden = true;
-    // The entire sequence — dispose the OLD controller/timer/heartbeat
-    // FIRST, clear local storage, await the persistent-data mirror clear,
-    // THEN re-boot — is owned by main.ts's `onResetAll` (fix wave, Important
-    // 1): only main.ts holds the references needed to stop the old stack
-    // before anything touches storage. See that callback's own doc comment
-    // for why the ordering matters (an automatic session's still-running
-    // timer would otherwise write a fresh session back mid-clear).
+    // The whole sequence (stop the old stack, clear storage, await the
+    // mirror clear, re-boot) is owned by main.ts's `onResetAll`.
     void opts.onResetAll().catch((err) => {
-      // Defense in depth only — onResetAll is designed to never reject
-      // (every step it owns already catches/reports its own failures), but
-      // a click handler must never produce an unhandled rejection regardless.
       // eslint-disable-next-line no-console
       console.error('[dock] reset-all failed', err);
     });
@@ -1518,19 +1690,84 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     const overlayResult = overlayRowState(lastOverlaySeenAt, silenceMs);
     setRow(rowOverlay, overlayResult.state, overlayResult.text);
 
-    const hotkeysResult = hotkeysRowState(opts.client.state, opts.bridgeSeenAt(), hotkeyStaleMs);
+    const hotkeysResult = hotkeysRowState(opts.client.state, opts.bridgeSeenAt(), hotkeyStaleMs, opts.keyHint?.() ?? null);
     setRow(rowHotkeys, hotkeysResult.state, hotkeysResult.text);
 
     updateAddOverlayUi();
   }
 
+  const isProblem = (r: RowHandle): boolean => r.row.dataset.state === 'warn' || r.row.dataset.state === 'fail';
+
+  // T8 V5 (Q11): "Checking" while the panel starts: until OBS has answered
+  // and every row has its first result, within the same grace period the
+  // Live tab gives a connection. A start that settles cleanly goes straight
+  // to All good; a real problem shows its count when the grace runs out. A
+  // wrong password is known at once, so it never waits.
+  const mountedAt = Date.now();
+  const checkingNow = (toCheck: number): boolean =>
+    toCheck > 0 && opts.client.state !== 'auth-failed' && Date.now() - mountedAt < CONNECTION_GRACE_MS;
+  const graceTimer = setTimeout(() => {
+    updateChecklist();
+    reportChecks();
+  }, CONNECTION_GRACE_MS + 50);
+
+  // T8 V5 (Q10): Connection settings says "Not connected" and opens by
+  // itself while OBS is not connected (once per drop, so the operator can
+  // still close it).
+  let connWasDown = false;
+  function updateConnectionFold(checking: boolean): void {
+    const down = !checking && opts.client.state !== 'identified';
+    connFold.value.textContent = down ? STATUS_CONN_NOT_CONNECTED : '';
+    if (down && !connWasDown) openFold('connection');
+    connWasDown = down;
+  }
+
+  // The summary card and the Status tab's dot read the same count.
+  let lastReportedChecks = -1;
+  function reportChecks(): void {
+    const overlayProblems = [oldCopyRow, settingsIssuesRow, eyeOffRow, multiSourceRow].filter((r) => !r.row.hidden).length;
+    // "Not in this scene" only counts on its own when the overlay row does
+    // not already say the overlay is missing.
+    const missing = !missingRow.row.hidden && !isProblem(rowOverlay) ? 1 : 0;
+    const rows = [rowStorage, rowWs, rowTransport, rowOverlay, rowHotkeys].filter(isProblem).length;
+    const toCheck = rows + overlayProblems + missing;
+
+    const checking = checkingNow(toCheck);
+    updateConnectionFold(checking);
+    if (checking) {
+      summary.dataset.state = 'checking';
+      summaryTitle.textContent = STATUS_CHECKING_TITLE;
+      summaryLine.textContent = STATUS_CHECKING_LINE;
+      if (lastReportedChecks !== 0) {
+        lastReportedChecks = 0;
+        opts.onChecksChange?.(0);
+      }
+      return;
+    }
+
+    summary.dataset.state = toCheck === 0 ? 'ok' : 'warn';
+    summaryTitle.textContent = toCheck === 0 ? STATUS_ALL_GOOD_TITLE : `${toCheck} ${toCheck === 1 ? 'thing' : 'things'} to check`;
+    let line = STATUS_ALL_GOOD_LINE;
+    if (toCheck > 0) {
+      if (isProblem(rowStorage)) line = STATUS_LINE_STORAGE;
+      else if (isProblem(rowWs)) line = STATUS_LINE_WS;
+      else if (isProblem(rowOverlay) || overlayProblems + missing > 0) line = STATUS_LINE_OVERLAY;
+      else if (isProblem(rowHotkeys)) line = STATUS_LINE_KEYS;
+      else line = STATUS_LINE_LINK;
+    }
+    summaryLine.textContent = line;
+
+    if (toCheck === lastReportedChecks) return;
+    lastReportedChecks = toCheck;
+    opts.onChecksChange?.(toCheck);
+  }
+
   function refresh(): void {
     updateChecklist();
+    reportChecks();
     updateLog();
     updateOverlayUrl();
-    // Ruling A item 1: a tab activation re-establishes the verdict too — the
-    // program scene may well have changed since the last look, and this is
-    // the moment the operator is about to read the button.
+    // Ruling A item 1: a tab activation re-establishes the verdict too.
     void refreshOverlayScan(opts.client);
   }
 
@@ -1540,14 +1777,13 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
     }
   });
 
-  // Every 2s WHILE the tab is actually visible (brief: "no full-container
-  // rebuild from timers") — `container` is the pane element itself, whose
-  // `hidden` attribute main.ts's wireTabs() toggles on tab switch, so this
-  // is a cheap, always-correct visibility check with no extra state to keep
-  // in sync.
+  // Every 2 s. The checks are re-read while the tab is hidden too (a few
+  // text nodes), so the Status tab's dot stays current from Live; the log
+  // waits for the tab.
   const pollHandle = setInterval(() => {
-    if (container.hidden) return;
     updateChecklist();
+    reportChecks();
+    if (container.hidden) return;
     updateLog();
   }, refreshMs);
 
@@ -1560,13 +1796,13 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
       unsubAddOverlayBusy();
       unsubOverlayScan();
       unsubScanOnIdentify();
+      unsubObsEvents();
+      if (rescanTimer !== null) clearTimeout(rescanTimer);
+      clearTimeout(graceTimer);
       clearInterval(pollHandle);
       if (copyConfirmTimer !== null) clearTimeout(copyConfirmTimer);
-      // A settings-save reconnect tears this instance down and immediately
-      // mounts a fresh one into the SAME container (main.ts's boot()) — this
-      // view builds its DOM once at mount and never rebuilds it, so without
-      // clearing here a second mount would append a SECOND set of every
-      // testid alongside the first (duplicate diag-row-*/settings-* nodes).
+      // A settings-save reconnect mounts a fresh view into the same
+      // container, so clear it or every testid would appear twice.
       container.innerHTML = '';
     },
   };
