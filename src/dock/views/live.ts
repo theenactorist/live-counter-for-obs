@@ -874,7 +874,7 @@ export function mountLiveView(
       el(
         'div',
         { 'data-testid': 'connect-optional-note', class: 'connect-optional-note' },
-        'You can count without OBS. Create a session in Setup. Connecting adds session persistence, LIVE status, Add overlay, keyboard shortcuts and Stream Deck.',
+        'You can count without OBS. Create a session in Setup. Connecting to OBS adds the keys, Stream Deck, ON AIR, Add the overlay and saving the count in OBS.',
       ),
     );
 

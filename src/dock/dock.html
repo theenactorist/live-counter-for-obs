@@ -180,6 +180,19 @@
         background: #34353a;
         color: #ffffff;
       }
+      /* R2: the bar stays pinned under the tabs while the Live tab scrolls
+         (in OBS at 356 x 467 it scrolled out of view). One step below the
+         tabs (20), above Setup's sticky preview (10); the sheets (40) still
+         cover it. scroll-padding keeps a control that gets focus, or is
+         scrolled to, clear of the tabs and the bar instead of under them. */
+      .pane-live > .status-bar {
+        position: sticky;
+        top: var(--tab-bar-height, 44px);
+        z-index: 19;
+      }
+      html:has(.pane-live:not([hidden])) {
+        scroll-padding-top: calc(var(--tab-bar-height, 44px) + 84px);
+      }
       .status-bar-words {
         display: flex;
         flex-direction: column;

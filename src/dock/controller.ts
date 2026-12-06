@@ -640,6 +640,9 @@ export class SessionController {
     this.storage.saveSnapshot(snapshot);
     this.snapshot = snapshot;
     this.session = null;
+    // R2 (T8 Q16): "Session restored" describes a session that no longer
+    // exists, so it goes with it, like the clamp notice below.
+    this.recovered = false;
     // Ruling B — the clamp notice describes a session that no longer exists.
     this.clamp = null;
     // Ruling C — the persisted presentation is a cache of what the LIVE

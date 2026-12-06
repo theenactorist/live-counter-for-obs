@@ -38,10 +38,11 @@ async function connectTestBus(port: number): Promise<{ bus: Bus; close: () => vo
 
 async function openDock(
   page: Page,
-  opts: { port: number; devhook?: boolean; livePollMs?: number; foldsClosed?: boolean },
+  opts: { port: number; devhook?: boolean; livePollMs?: number; foldsClosed?: boolean; platform?: 'mac' | 'windows' },
 ): Promise<void> {
   const params = new URLSearchParams();
   params.set('wsPort', String(opts.port));
+  if (opts.platform) params.set('platform', opts.platform);
   if (opts.devhook !== false) params.set('devhook', '1');
   if (opts.livePollMs !== undefined) params.set('livePollMs', String(opts.livePollMs));
   // T8 part 5: Setup's Look, Motion and When-it-ends folds start open in
@@ -852,15 +853,18 @@ test.describe('dock Setup + Presets views', () => {
   test('Save presets to a file writes a valid { app, kind, v, exportedAt, presets } envelope', async ({ page }) => {
     const mock = await startMockObs();
     try {
-      await openDock(page, { port: mock.port, devhook: false });
+      await openDock(page, { port: mock.port, devhook: false, platform: 'mac' });
       await fillCoreSetupFields(page, { start: 0, finish: 10, title: 'Exportable' });
       await page.getByTestId('setup-save').click();
 
       await page.getByTestId('tab-presets').click();
       const clip = await exportFile(page);
 
+      // R2 (T8 Q15): on a Mac, OBS saves straight to Downloads, so the line says where.
       await expect(page.getByTestId('export-confirm')).toBeVisible();
-      await expect(page.getByTestId('export-confirm')).toContainText('1 preset saved to live-counter-presets.json');
+      await expect(page.getByTestId('export-confirm')).toHaveText(
+        '1 preset saved to your Downloads folder (live-counter-presets.json).',
+      );
 
       const envelope = JSON.parse(clip) as {
         app: string;
@@ -875,6 +879,21 @@ test.describe('dock Setup + Presets views', () => {
       expect(typeof envelope.exportedAt).toBe('string');
       expect(envelope.presets).toHaveLength(1);
       expect(envelope.presets[0]!.title).toBe('Exportable');
+    } finally {
+      await mock.close();
+    }
+  });
+
+  test('R2: on Windows, Save presets to a file names the file but not a folder', async ({ page }) => {
+    const mock = await startMockObs();
+    try {
+      await openDock(page, { port: mock.port, devhook: false, platform: 'windows' });
+      await fillCoreSetupFields(page, { start: 0, finish: 10, title: 'Exportable' });
+      await page.getByTestId('setup-save').click();
+
+      await page.getByTestId('tab-presets').click();
+      await exportFile(page);
+      await expect(page.getByTestId('export-confirm')).toHaveText('1 preset saved as live-counter-presets.json.');
     } finally {
       await mock.close();
     }

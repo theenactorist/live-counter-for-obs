@@ -124,10 +124,10 @@ const OVERLAY_NOT_SEEN_TEXT =
 // the row's help text") regardless of which transports are currently up,
 // since persistence/LIVE/add-overlay's dependency on obs-websocket doesn't
 // change with the transport's own state.
-const TRANSPORT_HELP_TEXT =
-  'Saving the count in OBS, LIVE, Add the overlay, the keys and Stream Deck need the OBS connection.';
+// R2: plain words, ON AIR (not LIVE), and "still" when only the direct link is up.
+const TRANSPORT_HELP_TEXT = 'The keys, Stream Deck, ON AIR and Add the overlay need OBS.';
 export const TRANSPORT_BOTH_TEXT = 'The panel reaches the overlay directly and through OBS.';
-export const TRANSPORT_LOCAL_TEXT = 'The panel reaches the overlay directly.';
+export const TRANSPORT_LOCAL_TEXT = 'The panel still reaches the overlay.';
 export const TRANSPORT_OBS_TEXT = 'The panel reaches the overlay only through OBS. Counting works, but the direct link isn’t working in this OBS.';
 export const TRANSPORT_NONE_TEXT = 'The panel can’t reach the overlay. Connect to OBS, or reopen the panel.';
 // Task 3.1 — the hotkey bridge's three real states, driven by
@@ -324,7 +324,7 @@ export function computeSettingsIssues(settings: Record<string, unknown>, baseWid
 function multiSourceWarningFor(matches: string[]): string | null {
   if (matches.length <= 1) return null;
   const extra = matches.length === 2 ? 'Delete the extra one' : 'Delete the extra ones';
-  return `The overlay is in ${matches.length} sources: ${matches.join(', ')}. ${extra} so LIVE shows correctly.`;
+  return `The overlay is in ${matches.length} sources: ${matches.join(', ')}. ${extra} so ON AIR shows correctly.`;
 }
 
 // T2 (improvement review INSTALL-5, T1 Q4): shown when the in-scene overlay
@@ -1063,7 +1063,7 @@ export const STATUS_CHECKING_TITLE = 'Checking';
 export const STATUS_CHECKING_LINE = 'Waiting for OBS to answer.';
 export const STATUS_CONN_NOT_CONNECTED = 'Not connected';
 const STATUS_LINE_STORAGE = 'Counting works, but this computer may not keep it after OBS closes.';
-const STATUS_LINE_WS = 'Counting works. Connect to OBS for the keys and LIVE.';
+const STATUS_LINE_WS = 'Counting works. Connect to OBS for the keys and ON AIR.';
 const STATUS_LINE_OVERLAY = 'Counting works. Fix the overlay before you go live.';
 const STATUS_LINE_KEYS = 'Counting works. The keys need a look.';
 const STATUS_LINE_LINK = 'Counting works. The link to the overlay needs a look.';

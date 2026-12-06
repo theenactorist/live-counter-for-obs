@@ -851,6 +851,85 @@ test.describe('dock Live view', () => {
     }
   });
 
+  // R2 (T8 Q16): the note describes the restored count only, so it goes when
+  // that count ends or a new one starts.
+  for (const way of ['end', 'new'] as const) {
+    test(`recovered banner goes away when ${way === 'end' ? 'the restored count ends' : 'a new count starts'}`, async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        const seed = createSession({ startValue: 0, finishValue: 20, mode: 'manual' }, 0);
+        await page.addInitScript((sessionJson) => {
+          window.localStorage.setItem('lc.session.v1', sessionJson);
+        }, serializeSession(seed));
+
+        await openDock(page, { port: mock.port });
+        await expect(page.getByTestId('banner-recovered')).toBeVisible();
+
+        if (way === 'end') {
+          await page.getByTestId('btn-end').click();
+          await page.getByTestId('end-hide').click();
+          await expect(page.getByTestId('live-empty')).toBeVisible();
+        } else {
+          await startSession(page, { startValue: 5, finishValue: 10, mode: 'manual' });
+          await expect(page.getByTestId('current-value')).toHaveText('5');
+        }
+        await expect(page.getByTestId('banner-recovered')).toHaveCount(0);
+      } finally {
+        await mock.close();
+      }
+    });
+  }
+
+  // R2: in OBS at 356 x 467 the ON AIR bar scrolled out of view. The tabs
+  // and the bar now stay pinned at the top while the Live tab scrolls, and
+  // nothing ends up hidden behind them.
+  for (const height of [467, 600]) {
+    test(`320x${height}: tabs and status bar stay in view while Live scrolls; nothing hides behind them`, async ({ page }) => {
+      const mock = await startMockObs();
+      try {
+        await page.setViewportSize({ width: 320, height });
+        await openDock(page, { port: mock.port });
+        await startSession(page, { startValue: 0, finishValue: 10, mode: 'manual' });
+        await expect(page.getByTestId('current-value')).toHaveText('0');
+
+        const boxes = async () =>
+          page.evaluate(() => {
+            const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+            const tabs = r('.tabs');
+            const bar = r('[data-testid="pane-live"] > .status-bar');
+            return { tabsTop: tabs.top, tabsBottom: tabs.bottom, barTop: bar.top, barBottom: bar.bottom };
+          });
+
+        // Scroll to the very bottom: the tabs sit at the top, the bar right under them.
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const scrolled = await boxes();
+        expect(scrolled.tabsTop).toBe(0);
+        expect(Math.abs(scrolled.barTop - scrolled.tabsBottom)).toBeLessThanOrEqual(1);
+        expect(scrolled.barBottom).toBeLessThanOrEqual(height);
+        await expect(page.getByTestId('status-chip')).toBeInViewport();
+
+        // The last control is reachable: fully below the bar, and it is what a click there hits.
+        const end = page.getByTestId('btn-end');
+        await expect(end).toBeInViewport({ ratio: 1 });
+        const endBox = (await end.boundingBox())!;
+        expect(endBox.y).toBeGreaterThanOrEqual(scrolled.barBottom);
+        const hit = await page.evaluate(
+          ([x, y]) => document.elementFromPoint(x!, y!)?.closest('[data-testid]')?.getAttribute('data-testid') ?? null,
+          [endBox.x + endBox.width / 2, endBox.y + endBox.height / 2],
+        );
+        expect(hit).toBe('btn-end');
+
+        // A control above the fold that gets focus scrolls clear of the bar, not under it.
+        await page.getByTestId('btn-plus').focus();
+        const plusBox = (await page.getByTestId('btn-plus').boundingBox())!;
+        const afterFocus = await boxes();
+        expect(plusBox.y).toBeGreaterThanOrEqual(afterFocus.barBottom - 1);
+      } finally {
+        await mock.close();
+      }
+    });
+  }
+
   test('300x800 viewport: no horizontal scroll, primary controls visible and >=44px in both dimensions', async ({
     page,
   }) => {

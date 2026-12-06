@@ -32,6 +32,7 @@ import type { DockStorage } from '../../protocol/persistence.js';
 import { generateNonce } from '../../protocol/bus.js';
 import { loadPresets as engineLoadPresets, serializePresets } from '../../engine/migrate.js';
 import { el, button, captureFocus, restoreFocus } from './dom.js';
+import type { Platform } from '../key-hint.js';
 
 export interface PresetsViewHandle {
   destroy(): void;
@@ -48,6 +49,13 @@ export interface MountPresetsViewOptions {
   onSessionStarted: () => void;
   /** T8 part 5: "+ New" opens Setup with a fresh form. */
   onNewPreset?: () => void;
+  /**
+   * R2: which system the panel runs on. OBS on a Mac saves the file straight
+   * to Downloads (seen in real OBS, T8 part 9), so the Mac line says so;
+   * nothing has shown where OBS on Windows puts it, so that line names only
+   * the file.
+   */
+  platform?: Platform;
 }
 
 interface ReplaceConfirmState {
@@ -100,6 +108,14 @@ function isPresetExportEnvelope(x: unknown): x is PresetExportEnvelope {
 const EXPORT_CONFIRM_MS = 4000;
 /** T8 part 5: the file "Save presets to a file" writes. */
 export const PRESETS_FILE_NAME = 'live-counter-presets.json';
+
+/** The line under Save presets to a file once the file is written. */
+export function exportSavedLine(count: number, platform: Platform): string {
+  const what = `${count} ${count === 1 ? 'preset' : 'presets'}`;
+  return platform === 'mac'
+    ? `${what} saved to your Downloads folder (${PRESETS_FILE_NAME}).`
+    : `${what} saved as ${PRESETS_FILE_NAME}.`;
+}
 const IMPORT_CONFIRM_MS = 4000;
 
 // Idempotent, batch-aware uniqueness: try the base title, then " (imported)",
@@ -250,7 +266,7 @@ export function mountPresetsView(container: HTMLElement, opts: MountPresetsViewO
       return;
     }
     if (exportConfirmTimer !== null) clearTimeout(exportConfirmTimer);
-    ui.exportFeedback = `${presets.length} ${presets.length === 1 ? 'preset' : 'presets'} saved to ${PRESETS_FILE_NAME}`;
+    ui.exportFeedback = exportSavedLine(presets.length, opts.platform ?? 'windows');
     render();
     exportConfirmTimer = setTimeout(() => {
       ui.exportFeedback = null;

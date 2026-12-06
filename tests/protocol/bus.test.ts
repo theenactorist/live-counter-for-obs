@@ -474,7 +474,7 @@ describe('transportRowState (diag-row-transport)', () => {
     expect(row.state).toBe('fail');
     expect(row.text).toContain('can’t reach the overlay');
     // Hotkeys ride the same connection (Lua script -> InputSettingsChanged).
-    expect(row.text).toContain('the keys and Stream Deck need the OBS connection');
+    expect(row.text).toContain('The keys, Stream Deck, ON AIR and Add the overlay need OBS.');
   });
 
   it("both transports live is ok, and 'direct only' is deliberately ok too (the zero-OBS headline)", async () => {
@@ -492,6 +492,7 @@ describe('transportRowState (diag-row-transport)', () => {
     });
     const directOnly = transportRowState(bus.activeTransports());
     expect(directOnly.state).toBe('ok');
-    expect(directOnly.text).toContain('reaches the overlay directly.');
+    // R2: the exact Status line while OBS is not connected.
+    expect(directOnly.text).toBe('The panel still reaches the overlay. The keys, Stream Deck, ON AIR and Add the overlay need OBS.');
   });
 });

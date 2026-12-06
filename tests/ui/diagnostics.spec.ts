@@ -1882,7 +1882,7 @@ test.describe('Diagnostics view', () => {
       await expect(warning).toContainText('The overlay is in 2 sources');
       await expect(warning).toContainText('Live Counter Overlay');
       await expect(warning).toContainText('Duplicate Overlay Source');
-      await expect(warning).toContainText('Delete the extra one so LIVE shows correctly.');
+      await expect(warning).toContainText('Delete the extra one so ON AIR shows correctly.');
     } finally {
       await mockTwo.close();
     }
@@ -2192,7 +2192,7 @@ test.describe('Status tab (T8 part 6)', () => {
     await openDock(page, { port, devhook: false });
     await page.getByTestId('tab-diagnostics').click();
     await expect(page.getByTestId('status-summary-title')).toHaveText('2 things to check');
-    await expect(page.getByTestId('status-summary-line')).toHaveText('Counting works. Connect to OBS for the keys and LIVE.');
+    await expect(page.getByTestId('status-summary-line')).toHaveText('Counting works. Connect to OBS for the keys and ON AIR.');
     await expect(page.getByTestId('tab-diagnostics')).toHaveAttribute('aria-label', 'Status, 2 things to check');
   });
 

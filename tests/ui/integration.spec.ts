@@ -546,7 +546,7 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
     await expect(dock.getByTestId('connect-card')).toBeVisible();
     await expect(dock.getByTestId('connect-optional-note')).toContainText('count without OBS');
     // Hotkeys need the connection too, so the note has to say so before "Not now".
-    await expect(dock.getByTestId('connect-optional-note')).toContainText('keyboard shortcuts and Stream Deck');
+    await expect(dock.getByTestId('connect-optional-note')).toContainText('the keys, Stream Deck, ON AIR, Add the overlay');
 
     // ...and "Not now" gets them straight to the working product.
     await dock.getByTestId('connect-dismiss').click();
@@ -641,7 +641,10 @@ test.describe('Phase 2 integration gate: dock + overlay against one mock server'
       closed = true;
 
       await dock.getByTestId('tab-diagnostics').click();
-      await expect(dock.getByTestId('diag-row-transport')).toContainText('reaches the overlay directly. ', { timeout: 5000 });
+      await expect(dock.getByTestId('diag-row-transport')).toHaveText(
+        /The panel still reaches the overlay\. The keys, Stream Deck, ON AIR and Add the overlay need OBS\./,
+        { timeout: 5000 },
+      );
       await dock.getByTestId('tab-live').click();
 
       const plus = dock.getByTestId('btn-plus');

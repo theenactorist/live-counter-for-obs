@@ -744,6 +744,7 @@ function main(): void {
         tabs.activate('setup');
       },
       onSessionStarted: () => tabs.activate('live'),
+      platform,
       onNewPreset: () => {
         // Show Setup first: a hidden pane cannot take focus.
         tabs.activate('setup');
