@@ -140,11 +140,22 @@ describe('README.md', () => {
     expect(section).toContain('Reset everything');
   });
 
-  it('Moving to another computer explains export/import for presets', () => {
+  it('Moving to another computer moves presets by file (T8: Save presets to a file, Open a file)', () => {
     const text = readFileSync(README_PATH, 'utf8');
     const section = text.split('## Moving to another computer')[1] ?? '';
-    expect(section).toContain('Export');
-    expect(section).toContain('Import');
+    expect(section).toContain('Save presets to a file');
+    expect(section).toContain('Open a file');
+    expect(section).toContain('live-counter-presets.json');
+  });
+
+  it('R2: says Status (not Diagnostics), Manual and Automatic, the three looks, and ON AIR (not LIVE)', () => {
+    const text = readFileSync(README_PATH, 'utf8');
+    expect(text).not.toMatch(/Diagnostics/);
+    expect(text).not.toMatch(/\bLIVE\b/);
+    expect(text).not.toMatch(/counting by hand/i);
+    for (const word of ['**Status**', '**Manual**', '**Automatic**', '**Lower third**', '**Centre**', '**Corner badge**', 'ON AIR']) {
+      expect(text).toContain(word);
+    }
   });
 
   it('Install gives the one-line command for each system and says to quit OBS first', () => {

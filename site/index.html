@@ -137,27 +137,42 @@
     .what-paste ol { margin: 2px 0 0; padding-left: 20px; font-size: 14px; color: var(--text-2); display: flex; flex-direction: column; gap: 6px; }
     .what-paste ol strong { color: var(--text); }
 
-    /* The working demo: the panel's +1 and -1 move the on-screen count. */
+    /* The working demo: the new Live panel (0.5.0) beside what viewers see.
+       +1, −1 and Undo move the on-screen count. Colours and proportions
+       follow the panel in OBS (dock.html); shown smaller than in OBS. */
     .demo-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding-top: 8px; }
-    .demo { position: relative; padding-bottom: 150px; }
-    .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; background: #0B0810; border: 1px solid var(--line-soft); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .demo { position: relative; padding-bottom: 240px; }
+    .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; background: #0B0810; border: 1px solid var(--line-soft); overflow: hidden; }
     .live { position: absolute; top: 14px; left: 14px; padding: 4px 10px; border-radius: 6px; background: var(--live); color: #FFFFFF; font: 600 12px/1.2 var(--body); letter-spacing: 0.08em; }
     .program { position: absolute; top: 16px; right: 16px; font-size: 12px; color: var(--faint); }
-    .overlay { display: flex; align-items: baseline; gap: 14px; }
-    .overlay-label { font: 600 30px/1 var(--count); letter-spacing: 0.04em; color: var(--text); }
-    .overlay-count { font: 600 112px/1 var(--count); color: var(--gold); font-variant-numeric: tabular-nums; }
-    .panel { position: absolute; left: -20px; bottom: 0; width: 270px; background: #1C1C1F; border: 1px solid #34343A; border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); overflow: hidden; }
-    .panel-tabs { display: flex; font-size: 11px; color: #A8A8B0; border-bottom: 1px solid #2C2C31; }
-    .panel-tabs span { flex: 1; padding: 8px 0; text-align: center; }
-    .panel-tabs .on { color: #FFFFFF; box-shadow: inset 0 -2px 0 #4C8DF6; }
-    .panel-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
-    .panel-read { display: flex; flex-direction: column; gap: 8px; }
-    .panel-count { font: 700 38px/1 var(--body); color: #FFFFFF; font-variant-numeric: tabular-nums; }
-    .panel-progress { font-size: 12px; color: #B8B8C0; }
-    .panel-btns { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; margin-top: 4px; }
-    .panel-btns button { min-height: 44px; border: 1px solid #3A3A42; border-radius: 8px; background: #2A2A30; color: #FFFFFF; font-weight: 700; font-size: 17px; }
-    .panel-btns button:hover { background: #34343B; }
-    .demo-note { margin-left: 266px; font-size: 14px; color: var(--muted); }
+    .overlay { position: absolute; left: 4%; bottom: 8%; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 10px; background: rgba(17, 17, 18, 0.92); }
+    .overlay-label { font: 600 16px/1 var(--count); letter-spacing: 0.04em; color: #FFFFFF; }
+    .overlay-count { font: 600 44px/1 var(--count); color: var(--gold); font-variant-numeric: tabular-nums; }
+    .panel { position: absolute; right: -16px; bottom: 0; width: 260px; background: #1D1E21; color: #F1F1F3; border: 1px solid #34353A; border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); overflow: hidden; font-family: var(--body); }
+    .panel-tabs { display: flex; font-size: 12px; color: #A7A8AE; border-bottom: 1px solid #34353A; }
+    .panel-tabs span { flex: 1; padding: 9px 0; text-align: center; }
+    .panel-tabs .on { color: #FFFFFF; font-weight: 600; box-shadow: inset 0 -2px 0 #E9B949; }
+    .panel-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: #C7323A; color: #FFFFFF; }
+    .panel-bar-title { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 11px; letter-spacing: 0.1em; }
+    .panel-bar-title::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #FFFFFF; }
+    .panel-bar-text { display: block; font-size: 11px; margin-top: 1px; }
+    .panel-bar-btn { padding: 5px 11px; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 7px; font-size: 12px; font-weight: 600; }
+    .panel-body { padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .panel-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: #A7A8AE; }
+    .panel-read { display: flex; align-items: baseline; gap: 8px; }
+    .panel-count { font: 600 46px/1 var(--count); color: #E9B949; font-variant-numeric: tabular-nums; }
+    .panel-of { font-size: 14px; color: #A7A8AE; }
+    .panel-progress { height: 4px; border-radius: 2px; background: #34353A; overflow: hidden; }
+    .panel-progress-fill { height: 100%; width: 74%; background: #E9B949; }
+    .panel-chips { display: flex; gap: 6px; font-size: 11px; color: #D4D5DA; }
+    .panel-chips span { padding: 2px 8px; border-radius: 999px; background: #2B2C31; }
+    .panel-plus { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; border: 0; border-radius: 10px; background: #E9B949; color: #1D1E21; font-weight: 700; font-size: 26px; line-height: 1; }
+    .panel-plus:hover { background: #F5D27E; }
+    .panel-key { font-size: 10px; font-weight: 600; opacity: 0.75; }
+    .panel-btns { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .panel-btns button { min-height: 44px; border: 1px solid #3A3B40; border-radius: 8px; background: #232428; color: #FFFFFF; font-weight: 700; font-size: 15px; }
+    .panel-btns button:hover { background: #2E2F34; }
+    .demo-note { font-size: 14px; color: var(--muted); }
 
     /* Sections */
     .band { padding: 72px 0; border-top: 1px solid var(--line-soft); }
@@ -200,17 +215,12 @@
     /* Narrow screens: the phone artboard's sizes. */
     @media (max-width: 760px) {
       .demo { padding-bottom: 0; display: flex; flex-direction: column; gap: 10px; }
-      .panel { position: static; width: auto; box-shadow: none; }
-      .panel-tabs { display: none; }
-      .panel-body { flex-direction: row; align-items: center; gap: 12px; padding: 12px 14px; }
-      .panel-read { flex: 1; min-width: 0; gap: 2px; }
-      .panel-count { font-size: 28px; }
-      .panel-btns { display: flex; margin: 0; }
-      .panel-btns button { min-width: 56px; min-height: 48px; }
-      .demo-note { margin-left: 0; font-size: 13px; }
-      .overlay { gap: 8px; }
-      .overlay-label { font-size: 17px; }
-      .overlay-count { font-size: 62px; }
+      .panel { position: static; width: auto; max-width: 420px; box-shadow: none; }
+      .panel-plus { min-height: 56px; }
+      .demo-note { font-size: 13px; }
+      .overlay { gap: 6px; padding: 5px 10px; border-radius: 8px; }
+      .overlay-label { font-size: 13px; }
+      .overlay-count { font-size: 34px; }
       .live { top: 10px; left: 10px; font-size: 11px; padding: 3px 8px; }
       .program { top: 11px; right: 12px; }
     }
@@ -353,7 +363,7 @@
         <div class="demo-col">
           <div class="demo" role="group" aria-label="Try the counter">
             <div class="stage">
-              <span class="live">LIVE</span>
+              <span class="live">ON AIR</span>
               <span class="program">Program</span>
               <div class="overlay" aria-live="polite">
                 <span class="overlay-label">HALLELUJAH ×</span>
@@ -361,29 +371,37 @@
               </div>
             </div>
             <div class="panel">
-              <div class="panel-tabs" aria-hidden="true"><span>Presets</span><span>Setup</span><span class="on">Live</span><span>Diagnostics</span></div>
+              <div class="panel-tabs" aria-hidden="true"><span class="on">Live</span><span>Presets</span><span>Setup</span><span>Status</span></div>
+              <div class="panel-bar" aria-hidden="true">
+                <span><span class="panel-bar-title">ON AIR</span><span class="panel-bar-text">Viewers can see the counter</span></span>
+                <span class="panel-bar-btn">Hide</span>
+              </div>
               <div class="panel-body">
+                <span class="panel-label" aria-hidden="true">HALLELUJAH ×</span>
                 <div class="panel-read">
                   <span class="panel-count" data-count>37</span>
-                  <span class="panel-progress" id="progress">37 of 50 (74%), counting up, manual</span>
+                  <span class="panel-of" id="progress">of 50</span>
                 </div>
+                <div class="panel-progress" aria-hidden="true"><div class="panel-progress-fill" id="progress-fill"></div></div>
+                <div class="panel-chips" aria-hidden="true"><span>Counting up</span><span>Manual</span></div>
+                <button type="button" class="panel-plus" id="demo-inc" aria-label="Plus one">+1<span class="panel-key" aria-hidden="true"><span class="os-mac">Ctrl Option =</span><span class="os-win">Ctrl Alt =</span></span></button>
                 <div class="panel-btns">
-                  <button type="button" id="demo-inc" aria-label="Plus one">+1</button>
                   <button type="button" id="demo-dec" aria-label="Minus one">−1</button>
+                  <button type="button" id="demo-undo">Undo</button>
                 </div>
               </div>
             </div>
           </div>
-          <p class="demo-note js-only">Try it: press +1 in the panel. It works like the panel in OBS, shown small, and the number above it is what viewers see.</p>
+          <p class="demo-note js-only">Try it: press +1 in the panel. It works like the Live tab in OBS, shown small, and the number on the screen is what viewers see.</p>
         </div>
       </section>
 
       <section class="band parts" aria-labelledby="parts">
         <h2 id="parts">Three parts, all inside OBS</h2>
         <div class="tiles">
-          <div class="tile"><h3>A control panel</h3><p>A dock in OBS with +1, −1, Undo, Jump to a number, Show and Hide, plus an automatic mode you can pause and speed up.</p></div>
-          <div class="tile"><h3>An on-screen counter</h3><p>A clear overlay with your own label, colours and size. It comes back paused after a restart, so the count is never lost.</p></div>
-          <div class="tile"><h3>Keys and Stream Deck</h3><p>Five shortcuts come pre-set, and they work from a Stream Deck too. A LIVE light tells you when the counter is on air.</p></div>
+          <div class="tile"><h3>A control panel</h3><p>A dock in OBS with a big +1, then −1, Undo and Jump to. Count Manual, or Automatic at a speed you can pause and change. It asks before viewers see a change.</p></div>
+          <div class="tile"><h3>An on-screen counter</h3><p>Three looks: Lower third, Centre and Corner badge, each with a backdrop so the number reads on bright video. It comes back paused after a restart, so the count is never lost.</p></div>
+          <div class="tile"><h3>Keys and Stream Deck</h3><p>Five shortcuts come pre-set, and they work from a Stream Deck too. The ON AIR bar tells you when viewers can see the counter.</p></div>
         </div>
       </section>
 
@@ -464,7 +482,7 @@
         <details class="fold" id="trouble">
           <summary>Something not working?</summary>
           <div class="fold-body">
-            <p>Open the panel's <b>Diagnostics</b> tab. Each part shows a green tick or the exact fix. Still stuck? Click <b>Copy diagnostics</b> and send it to whoever is helping you.</p>
+            <p>Open the panel's <b>Status</b> tab. It shows what is ready, and the fix for anything that isn't. Still stuck? Click <b>Copy details for a helper</b> and send the result to whoever is helping you.</p>
             <p>The installers are plain text you can read before you run them. The full guide, with pictures and the steps for installing by hand, is in the zip and on <a href="https://github.com/theenactorist/live-counter-for-obs">GitHub</a>.</p>
           </div>
         </details>
@@ -599,17 +617,29 @@
         });
       });
 
-      // The demo: +1 and -1 move both numbers, within 0 to 50.
+      // The demo: +1 and -1 move both numbers, within 0 to 50; Undo takes
+      // back the last change.
       var count = 37;
       var total = 50;
+      var past = [];
       var nums = document.querySelectorAll('[data-count]');
-      var progress = document.getElementById('progress');
+      var fill = document.getElementById('progress-fill');
       function draw() {
         nums.forEach(function (n) { n.textContent = String(count); });
-        progress.textContent = count + ' of ' + total + ' (' + Math.round((count / total) * 100) + '%), counting up, manual';
+        fill.style.width = Math.round((count / total) * 100) + '%';
       }
-      document.getElementById('demo-inc').addEventListener('click', function () { count = Math.min(total, count + 1); draw(); });
-      document.getElementById('demo-dec').addEventListener('click', function () { count = Math.max(0, count - 1); draw(); });
+      function go(next) {
+        next = Math.max(0, Math.min(total, next));
+        if (next === count) return;
+        past.push(count);
+        count = next;
+        draw();
+      }
+      document.getElementById('demo-inc').addEventListener('click', function () { go(count + 1); });
+      document.getElementById('demo-dec').addEventListener('click', function () { go(count - 1); });
+      document.getElementById('demo-undo').addEventListener('click', function () {
+        if (past.length) { count = past.pop(); draw(); }
+      });
     })();
   </script>
 </body>
