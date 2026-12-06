@@ -1,5 +1,6 @@
 // Playwright config for scripts/guide-shots/capture.spec.ts, which re-takes the
-// panel / overlay / setup-page screenshots used by docs/install-guide/.
+// setup page picture used by docs/install-guide/ (the panel and overlay
+// pictures come from real OBS; see capture.spec.ts).
 //
 //   npm run build
 //   npx playwright test -c scripts/guide-shots/playwright.config.ts

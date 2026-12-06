@@ -593,7 +593,13 @@ main() {
 
   say ""
   say "In OBS, the Live Counter panel opens and connects by itself."
-  say "Keys: Ctrl+Option with = adds one, - takes one away, Z undoes, P pauses, H shows or hides."
+  # T9 (R2 Q6): on an update the operator's own keys were kept, so the
+  # suggested list could be wrong for them.
+  if [ "$MOVED_OLD" = 1 ]; then
+    say "Your keys are kept. See them in OBS Settings → Hotkeys."
+  else
+    say "Keys: Ctrl+Option with = adds one, - takes one away, Z undoes, P pauses, H shows or hides."
+  fi
   say "To show the counter, pick your scene in OBS, then click Add overlay to my scene in the panel."
   say "Done. Open OBS."
 }

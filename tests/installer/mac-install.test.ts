@@ -296,6 +296,21 @@ describe.skipIf(process.platform !== 'darwin')('Mac installer (install.sh)', () 
     expect(r.out).not.toContain('Abc123def456GhiJ');
   });
 
+  // T9 (R2 Q6): an update keeps the operator's own keys, so it does not
+  // list the suggested ones; a first install still does.
+  it('lists the suggested keys on a first install, and says the keys are kept on an update', async () => {
+    const f = setup();
+    const first = await run(installSh, f);
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toContain('Keys: Ctrl+Option with = adds one, - takes one away, Z undoes, P pauses, H shows or hides.');
+    expect(first.out).not.toContain('Your keys are kept');
+    const update = await run(installSh, f);
+    expect(update.code, update.out).toBe(0);
+    expect(update.out).toContain('Your keys are kept. See them in OBS Settings → Hotkeys.');
+    expect(update.out).not.toContain('Keys: Ctrl+Option');
+    expect(update.out.trim().split('\n').at(-1)).toBe('Done. Open OBS.');
+  });
+
   it('changes nothing more when run twice', async () => {
     const f = setup({
       collections: {
