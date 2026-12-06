@@ -373,6 +373,22 @@ describe.skipIf(process.platform !== 'win32')('Windows installer (install.ps1)',
     expect(r.out).not.toContain('Abc123def456GhiJ');
   });
 
+  // T9 (R2 Q6): an update keeps the operator's own keys, so it does not
+  // list the suggested ones; a first install still does. ASCII only, so the
+  // menu path is written with >.
+  it('lists the suggested keys on a first install, and says the keys are kept on an update', async () => {
+    const f = setup();
+    const first = await run(installPs1, f);
+    expectSuccess(first);
+    expect(first.out).toContain('Keys: Ctrl+Alt with = adds one, - takes one away, Z undoes, P pauses, H shows or hides.');
+    expect(first.out).not.toContain('Your keys are kept');
+    const update = await run(installPs1, f);
+    expectSuccess(update);
+    expect(update.out).toContain('Your keys are kept. See them in OBS Settings > Hotkeys.');
+    expect(update.out).not.toContain('Keys: Ctrl+Alt');
+    expect(update.out).toContain('Done. Open OBS.');
+  });
+
   it('changes nothing more when run twice, and says everything is in place', async () => {
     const f = setup({
       collections: {

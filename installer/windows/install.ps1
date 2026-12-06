@@ -809,7 +809,13 @@
     if ($done) {
       Say ''
       Say 'In OBS, the Live Counter panel opens and connects by itself.'
-      Say 'Keys: Ctrl+Alt with = adds one, - takes one away, Z undoes, P pauses, H shows or hides.'
+      # T9 (R2 Q6): on an update the operator's own keys were kept, so the
+      # suggested list could be wrong for them.
+      if ($S.MovedOld) {
+        Say 'Your keys are kept. See them in OBS Settings > Hotkeys.'
+      } else {
+        Say 'Keys: Ctrl+Alt with = adds one, - takes one away, Z undoes, P pauses, H shows or hides.'
+      }
       Say 'To show the counter, pick your scene in OBS, then click Add overlay to my scene in the panel.'
       Say 'Done. Open OBS.'
     }
