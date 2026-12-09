@@ -24,7 +24,7 @@ One line installs all three. For the same steps with pictures, open `install-gui
 
 1. Open OBS once, so it saves its settings. Then **quit OBS**. The installer changes OBS settings, so OBS must be closed.
 2. Copy the line for your computer from the install page, https://live-counter-for-obs.vercel.app, or from below. Paste it and wait for **Done. Open OBS.**
-3. Open OBS. The **Live Counter** panel is there and connected. A short setup in the panel puts the counter in your scene: what it says, how it looks and moves, and which scene. Nothing shows on screen until you start a count. If the panel opens narrow, drag its edge to make it wider.
+3. Open OBS. The **Live Counter** panel is there and connected. It opens narrow the first time: drag its edge to make it wider. OBS remembers the size. A short setup in the panel puts the counter in your scene: what it says, how it looks and moves, and which scene. Nothing shows on screen until you start a count.
 4. To add the counter to more scenes later, put the scene in **Program**, then on the panel's **Status** tab click **Add overlay to my scene** under **Add the overlay to a scene**. **Run first-time setup again** is at the bottom of Status.
 
 ### On a Mac
@@ -152,6 +152,7 @@ It removes the panel, the hotkey script from every scene collection, and the Liv
 ## If something breaks
 
 - **The installer stops with a message:** it names the fix (for example, quit OBS) and changes nothing. Do what it says, then run it again.
+- **No Live Counter panel?** In OBS, open the **Docks** menu and tick **Live Counter**.
 - **The dock looks stuck or frozen:** reload it (right-click the dock → Reload, or close and reopen it from Docks). The count is kept.
 - **OBS crashes or you have to restart it:** when OBS reopens, the dock restores your last count, paused, so you can check the number before continuing.
 - **OBS asks "Are you sure you want to exit?" when quitting:** that is OBS's own exit confirmation, not a Live Counter warning. Your count is already saved, so it is safe to confirm.

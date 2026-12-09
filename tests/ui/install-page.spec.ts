@@ -109,13 +109,19 @@ test.describe('install page @p1 @install-page', () => {
     await expect(note(page)).toHaveText('We picked Mac for this computer. On Windows? Switch above.');
     await expect(page.getByText('Paste this in Terminal and press Return')).toBeVisible();
     // T10: step 3 says the panel's own setup puts the counter in the scene.
+    // R5: and, before OBS opens, that the panel opens narrow once.
     await expect(page.locator('#install .step-text').last()).toHaveText(
-      'The Live Counter panel is there and connected. A short setup in the panel puts the counter in your scene.',
+      'The Live Counter panel is there and connected. It opens narrow the first time: drag its edge to make it wider. OBS remembers the size. A short setup in the panel puts the counter in your scene.',
     );
     await expect(page.getByText('Install on the computer that runs OBS.', { exact: false })).toBeHidden();
     await page.locator('#update > summary').click();
     await expect(page.locator('#cmd-mac-uninstall')).toHaveText(`curl -fsSL ${site.origin}/uninstall.sh | bash`);
     await expect(page.locator('#cmd-win-uninstall')).toBeHidden();
+    // R5 (T10 Q11): the help fold says where to find a panel that is not there.
+    await page.locator('#trouble > summary').click();
+    await expect(page.locator('#trouble .fold-body p').first()).toHaveText(
+      'No Live Counter panel? In OBS, open the Docks menu and tick Live Counter.',
+    );
     await page.locator('#double-click > summary').click();
     await expect(page.getByText('Install Live Counter.command').first()).toBeVisible();
     await expect(page.getByText('Install Live Counter.bat')).toBeHidden();
@@ -212,7 +218,9 @@ test.describe('install page @p1 @install-page', () => {
     await expect(phoneCmd.filter({ visible: true })).toHaveText(`irm ${site.origin}/install.ps1 | iex`);
     await expect(page.getByText('Paste the line in PowerShell and press Enter.')).toBeVisible();
     await expect(
-      page.getByText('Open OBS. The panel is there and connected, and a short setup puts the counter in your scene.'),
+      page.getByText(
+        'Open OBS. The panel is there and connected. It opens narrow the first time: drag its edge to make it wider. OBS remembers the size. A short setup puts the counter in your scene.',
+      ),
     ).toBeVisible();
     await page.getByRole('button', { name: "Copy this page's link" }).click();
     await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();

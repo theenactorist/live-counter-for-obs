@@ -370,6 +370,8 @@ describe.skipIf(process.platform !== 'win32')('Windows installer (install.ps1)',
     expectSuccess(r);
     expect(r.out).toContain('Found OBS 33.0.0.');
     expect(r.out).toContain('Keys: Ctrl+Alt with = adds one, - takes one away, Z undoes, P pauses, H shows or hides.');
+    // R5: says before OBS opens that the panel opens narrow once.
+    expect(r.out).toContain('It opens narrow the first time: drag its edge to make it wider. OBS remembers the size.');
     expect(r.out).not.toContain('Abc123def456GhiJ');
   });
 

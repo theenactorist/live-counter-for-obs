@@ -601,6 +601,7 @@ main() {
     say "Keys: Ctrl+Option with = adds one, - takes one away, Z undoes, P pauses, H shows or hides."
   fi
   say "A short setup in the Live Counter panel puts the counter in your scene."
+  say "It opens narrow the first time: drag its edge to make it wider. OBS remembers the size."
   say "Done. Open OBS."
 }
 
