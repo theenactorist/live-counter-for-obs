@@ -445,6 +445,32 @@ test.describe('T10 first-time setup: Ready and after', () => {
       await mock.close();
     }
   });
+
+  test('nothing goes on air by surprise: the overlay in Program shows nothing until Start, which asks first', async ({ page, context }) => {
+    const mock = await church();
+    try {
+      const overlay = await context.newPage();
+      await overlay.goto(`${OVERLAY_URL}?port=${mock.port}`);
+      await openDock(page, mock.port, { livePollMs: '200', liveFreshnessMs: '400' });
+      for (let i = 0; i < 3; i++) await nextStep(page);
+      await page.getByTestId('fr-add').click();
+      await page.getByTestId('fr-save').click();
+      await expect(page.getByTestId('live-start-last')).toBeVisible();
+      // In Program and showing: OBS says viewers can see the source.
+      mock.setSourceActive('Live Counter Overlay', { active: true, showing: true });
+      await page.waitForTimeout(1500);
+      await expect(overlay.getByTestId('overlay-content')).toHaveCount(0);
+      // Start from Live goes through the on-air confirm.
+      await page.getByTestId('live-start-last').click();
+      await expect(page.getByTestId('live-safety-layer')).toBeVisible();
+      await expect(page.getByTestId('live-safety-layer')).toContainText('Start Sunday service on air?');
+      await expect(overlay.getByTestId('overlay-content')).toHaveCount(0);
+      await page.getByTestId('safety-proceed').click();
+      await expect(overlay.getByTestId('overlay-number')).toHaveText('0', { timeout: 5000 });
+    } finally {
+      await mock.close();
+    }
+  });
 });
 
 // The tabs at narrow widths are in t10-panel-size.spec.ts; these are the

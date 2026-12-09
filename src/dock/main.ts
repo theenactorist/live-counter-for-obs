@@ -28,6 +28,7 @@ import {
   overlaySourceNames,
   getOverlayScan,
   onOverlayScanChange,
+  onAddOverlayBusyChange,
 } from './diagnostics.js';
 import { LiveStatusTracker, liveSafetyArmed } from './live-status.js';
 import type { SessionConfig } from '../engine/counter.js';
@@ -384,6 +385,7 @@ function main(): void {
   // mid-session, on top of the identify-triggered refresh.
   let liveStatus: LiveStatusTracker | null = null;
   let overlayNamesPoll: ReturnType<typeof setInterval> | null = null;
+  let addOverlayBusyTeardown: (() => void) | null = null;
   // Task 3.0 (carry-forward fix wave) — true for the whole span of
   // `onResetAll` (below), including the awaited `resetPersistentMirror()`
   // round trip — which can take seconds on a slow/unreachable OBS — during
@@ -597,6 +599,18 @@ function main(): void {
         if (names !== null) bootedLiveStatus.setSourceNames(names);
       });
     }, OVERLAY_NAMES_POLL_MS);
+    // T10: right after any add or fix (first-time setup's "Add to <scene>"
+    // or Status's button) the tracker learns the overlay's name at once, not
+    // at the next poll, so a Start straight afterwards still asks first when
+    // viewers can see it.
+    addOverlayBusyTeardown?.();
+    const namesClient = client;
+    addOverlayBusyTeardown = onAddOverlayBusyChange((busy) => {
+      if (busy || namesClient.state !== 'identified') return;
+      void overlaySourceNames(namesClient).then((names) => {
+        if (names !== null) bootedLiveStatus.setSourceNames(names);
+      });
+    });
 
     const timer = new AutoTimer(() => performance.now());
     const scheduler = new RealScheduler();
