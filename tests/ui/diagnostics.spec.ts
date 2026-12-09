@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, firstRunOff } from '../helpers/first-run-off.js';
 import type { Page } from '@playwright/test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -2351,6 +2351,7 @@ test.describe('Status tab (T8 part 6)', () => {
   test('the folds start closed, say what they hold, and stay as left', async ({ browser }) => {
     // A context without the open-folds seed.
     const context = await browser.newContext();
+    await firstRunOff(context);
     const page = await context.newPage();
     const mock = await startMockObs({ inputs: [goodOverlay] });
     try {

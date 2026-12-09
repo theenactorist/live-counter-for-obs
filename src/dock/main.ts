@@ -40,6 +40,14 @@ import { resolveInstallerConfig, panelSettings } from './installer-config.js';
 import { detectPlatform, plusHint } from './key-hint.js';
 import { startPresetSession } from './start-preset.js';
 import type { BridgeKeyBinding } from '../shared/bridge-contract.js';
+import { mountFirstRun, type FirstRunHandle } from './views/first-run.js';
+import {
+  readFirstRunState,
+  saveFirstRunState,
+  shouldOfferFirstRun,
+  hasCountHistory,
+  LAST_PRESET_KEY,
+} from './first-run.js';
 
 // Task 3.2 — General | Inputs | Ui | InputActiveStateChanged |
 // InputShowStateChanged (394249); T8 part 6 adds Scenes and SceneItems
@@ -110,6 +118,8 @@ class RealScheduler implements Scheduler {
 }
 
 interface Shell {
+  appShell: HTMLElement;
+  firstRunPane: HTMLElement;
   bannerWs: HTMLElement;
   tabButtons: { presets: HTMLButtonElement; setup: HTMLButtonElement; live: HTMLButtonElement; diagnostics: HTMLButtonElement };
   panes: { presets: HTMLElement; setup: HTMLElement; live: HTMLElement; diagnostics: HTMLElement };
@@ -123,6 +133,8 @@ function requireEl<T extends HTMLElement>(selector: string): T {
 
 function queryShell(): Shell {
   return {
+    appShell: requireEl('[data-testid="app-shell"]'),
+    firstRunPane: requireEl('[data-testid="pane-first-run"]'),
     bannerWs: requireEl('[data-testid="banner-ws"]'),
     tabButtons: {
       presets: requireEl<HTMLButtonElement>('[data-testid="tab-presets"]'),
@@ -416,7 +428,60 @@ function main(): void {
     showBannerWs('Local storage write failed. Settings and session may not be saved. See console for details.', 'storage');
   }
 
+  // T10: first-time setup. Mounted once for the page, outside boot(), so a
+  // reconnect (Try now, a settings save) keeps the operator's answers. The
+  // getters always reach the CURRENT boot's client and storage.
+  let currentPort = initialPort;
+  // Offered by itself at most once per page load, and again after Reset
+  // everything (which clears its flag with every lc.* key).
+  let firstRunOffered = false;
+  // Test seam: the UI specs that are not about setup turn the automatic
+  // offer off (tests/helpers/first-run-off.ts), since nearly every one of
+  // them starts as a first connect with no presets.
+  const firstRunAutoOff = (window as unknown as { __LC_TEST_FIRST_RUN_OFF?: boolean }).__LC_TEST_FIRST_RUN_OFF === true;
+  function setFirstRunOpen(isOpen: boolean): void {
+    shell.appShell.classList.toggle('first-run-open', isOpen);
+  }
+  const firstRun: FirstRunHandle = mountFirstRun(shell.firstRunPane, {
+    client: () => client,
+    storage: () => storage,
+    port: () => currentPort,
+    plusKeyHint: () => plusHint(reportedPlusKey, platform),
+    canvasSize: () => {
+      const scan = client === undefined ? null : getOverlayScan(client);
+      return scan === null || scan.status === 'unknown' ? null : { width: scan.baseWidth, height: scan.baseHeight };
+    },
+    onSkip: () => {
+      saveFirstRunState(window.localStorage, 'skipped');
+      storage.log('first-run', 'skipped');
+      closeFirstRun();
+    },
+    onDone: (saved) => {
+      saveFirstRunState(window.localStorage, 'done');
+      if (saved !== null) {
+        try {
+          window.localStorage.setItem(LAST_PRESET_KEY, JSON.stringify(saved.id));
+        } catch {
+          // Only costs the LAST USED label.
+        }
+      }
+      storage.log('first-run', saved !== null ? `saved preset "${saved.title}"` : 'done without saving');
+      closeFirstRun();
+    },
+  });
+  function openFirstRun(): void {
+    setFirstRunOpen(true);
+    firstRun.open();
+  }
+  function closeFirstRun(): void {
+    firstRun.close();
+    setFirstRunOpen(false);
+    tabs.activate('live');
+  }
+
   function boot(wsPort: number, wsPassword: string, bootOpts: { justReset?: boolean } = {}): void {
+    currentPort = wsPort;
+    if (bootOpts.justReset) firstRunOffered = false;
     if (liveHandle) {
       liveHandle.destroy();
       liveHandle = null;
@@ -493,6 +558,7 @@ function main(): void {
     });
     storage = new DockStorage(window.localStorage, client, onWriteError);
     bus = new Bus(client, 'dock');
+    firstRun.clientChanged();
 
     // Task 3.2 — constructed right after Bus, before any view mounts (this
     // task's brief: the Live view's chip needs a real tracker instance at
@@ -778,6 +844,8 @@ function main(): void {
       onChecksChange: (toCheck) => setStatusDot(toCheck),
       keyHint: (): string | null => plusHint(reportedPlusKey, platform),
       onAir,
+      // T10: Status's "Run first-time setup again".
+      onRunFirstRun: openFirstRun,
       ...diagnosticsOpts,
     });
 
@@ -809,8 +877,36 @@ function main(): void {
     // localStorage promptly when OBS is down. Created BEFORE connect() below
     // so the 'identified' listener can never miss the event.
     const identified = awaitIdentified(client, IDENTIFY_WAIT_MS);
-    void bootedController
-      .init({ identified })
+    const initDone = bootedController.init({ identified });
+    // T10: the first time the panel connects to OBS with no presets saved and
+    // no count ever started (and setup not skipped or finished before), open
+    // first-time setup. Checked once the restore has finished, so a session
+    // restored from OBS's own copy counts.
+    const offerClient = client;
+    const offerOnce = (): void => {
+      if (firstRunOffered || firstRunAutoOff || firstRun.isOpen()) return;
+      firstRunOffered = true;
+      void initDone
+        .then(async () => {
+          if (offerClient !== client || offerClient.state !== 'identified') {
+            firstRunOffered = false;
+            return;
+          }
+          const presets = (await bootedStorage.loadPresets()).value ?? [];
+          const offer = shouldOfferFirstRun({
+            state: readFirstRunState(window.localStorage),
+            presetCount: presets.length,
+            hasSession: bootedController.getState().session !== null,
+            hasCountHistory: hasCountHistory(window.localStorage),
+          });
+          if (offer && offerClient === client && !firstRun.isOpen()) openFirstRun();
+        })
+        .catch(() => {
+          // Setup is a convenience: never let it break the panel.
+        });
+    };
+    client.on('identified', offerOnce);
+    void initDone
       .then(async () => {
         const session = bootedController.getState().session;
         if (session === null) return;

@@ -2403,13 +2403,24 @@
           overflow-wrap: break-word;
         }
         /* Rows that can't fit side by side wrap; their parts size to their
-           words, so a button moves to the next line before anything
-           squeezes or spills out. */
-        #app .status-foot-line {
+           words, so a tag or a button moves to the next line before
+           anything squeezes or spills out. */
+        #app :is(.fr-seg-group, .status-foot-line) {
           flex-wrap: wrap;
         }
-        #app .seg > * {
+        #app :is(.seg > *, .fr-opt-name, .fr-root .fr-seg-btn) {
           flex: 1 1 auto;
+        }
+        /* The look cards lose their small pictures; the live preview above
+           still shows the look. */
+        #app .fr-thumb {
+          display: none;
+        }
+        #app .fr-root .fr-seg-btn {
+          padding: 0 8px;
+        }
+        #app .fr-program-tag {
+          flex: 0 1 auto;
         }
       }
       /* Under 160 px words are wider than the space for them, so the panel
@@ -2450,13 +2461,21 @@
         .live-grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
-        #app :is(.status-summary-line, .status-reset, button.ctl.live-small) {
+        #app :is(.status-summary-line, .fr-check, .status-reset, button.ctl.live-small) {
           overflow-wrap: break-word;
         }
         /* Less padding at the sides, so the words get the room. */
-        #app .setup-body {
+        #app .pane-first-run > * {
+          padding-left: 0;
+          padding-right: 0;
+        }
+        #app :is(.fr-head, .fr-body, .fr-preview-wrap, .setup-body) {
           padding-left: 10px;
           padding-right: 10px;
+        }
+        #app .fr-root .fr-opt {
+          padding: 0 8px;
+          gap: 8px;
         }
         #app .setup-group {
           padding: 0.5rem;
@@ -2476,6 +2495,588 @@
         #app :is(.setup-fold-value, .status-fold-value) {
           flex: 1 1 100%;
           text-align: left;
+        }
+        #app .fr-foot.fr-foot-two {
+          grid-template-columns: 1fr;
+        }
+        #app .fr-foot {
+          padding: 10px 8px 12px;
+        }
+      }
+      /* ---- T10: first-time setup (boards "Wizard-Text", "Wizard-Look",
+         "Wizard-Motion", "Wizard-Scene", "Wizard-Done"). The tabs, the
+         connection banner and the other panes hide while it runs. The body
+         scrolls and the footer sticks, so it works in a short dock too. ---- */
+      .first-run-open > .tabs,
+      .first-run-open > [data-testid='banner-ws'],
+      .first-run-open > .pane:not(.pane-first-run) {
+        display: none !important;
+      }
+      .pane-first-run:not([hidden]) {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .fr-root {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        background: #1d1e21;
+        color: #f1f1f3;
+      }
+      .fr-root button {
+        font: inherit;
+        cursor: pointer;
+      }
+      .fr-root button:focus-visible,
+      .fr-root input:focus-visible,
+      .fr-root select:focus-visible {
+        outline: 2px solid #e9b949;
+        outline-offset: 2px;
+      }
+      .fr-head {
+        padding: 14px 16px 12px;
+        border-bottom: 1px solid #34353a;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .fr-head-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      .fr-kicker {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #e9b949;
+      }
+      .fr-root .fr-skip {
+        min-height: 32px;
+        border: 0;
+        background: transparent;
+        color: #a7a8ae;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 0;
+      }
+      .fr-progress {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .fr-seg {
+        height: 4px;
+        border-radius: 2px;
+        background: #34353a;
+      }
+      .fr-seg.fr-seg-on {
+        background: #e9b949;
+      }
+      .fr-step {
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      .fr-scroll {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .fr-preview-wrap {
+        padding: 14px 16px 0;
+      }
+      .fr-stage {
+        position: relative;
+        border-radius: 10px;
+        background: #2e2b28;
+        overflow: hidden;
+        min-height: 60px;
+      }
+      .fr-stage-floor {
+        position: absolute;
+        inset: 0 0 38% 0;
+        background: #4a443d;
+      }
+      .fr-stage-screen {
+        position: absolute;
+        left: 30%;
+        right: 30%;
+        top: 14%;
+        height: 34%;
+        border-radius: 3px;
+        background: #6d665c;
+      }
+      .fr-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        display: flex;
+        transform-origin: 0 0;
+        pointer-events: none;
+      }
+      .fr-stage-tag {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: rgba(0, 0, 0, 0.5);
+        font-size: 10px;
+        color: #d4d5da;
+      }
+      .fr-root .fr-stage-btn {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        min-height: 28px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.6);
+        color: #f1f1f3;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .fr-body {
+        flex: 1;
+        padding: 16px 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .fr-intro {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .fr-title {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 700;
+        outline: none;
+      }
+      .fr-title-big {
+        font-size: 22px;
+      }
+      .fr-sub {
+        margin: 0;
+        font-size: 13px;
+        color: #a7a8ae;
+      }
+      .fr-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+      .fr-label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: #a7a8ae;
+      }
+      .fr-root .fr-input {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        min-height: 42px;
+        padding: 0 12px;
+        border: 1px solid #3a3b41;
+        border-radius: 9px;
+        background: #141518;
+        color: #f1f1f3;
+        font: inherit;
+        font-size: 15px;
+      }
+      .fr-hint {
+        margin: 0;
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      .fr-error {
+        margin: 0;
+        font-size: 12px;
+        color: #f08a8d;
+      }
+      .fr-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .fr-seg-group {
+        display: flex;
+        padding: 3px;
+        background: #141518;
+        border: 1px solid #3a3b41;
+        border-radius: 10px;
+        gap: 3px;
+      }
+      .fr-root .fr-seg-btn {
+        flex: 1;
+        min-width: 0;
+        min-height: 38px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: #d4d5da;
+        font-size: 14px;
+      }
+      .fr-root .fr-seg-btn.fr-on {
+        background: #e9b949;
+        color: #1d1e21;
+        font-weight: 700;
+      }
+      .fr-looks {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .fr-root .fr-look {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px;
+        border: 1px solid #3a3b41;
+        border-radius: 12px;
+        background: #232428;
+        color: #f1f1f3;
+        text-align: left;
+      }
+      .fr-root .fr-look.fr-on {
+        border: 2px solid #e9b949;
+        background: #26272b;
+        padding: 9px;
+      }
+      .fr-look-words {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .fr-look-name {
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .fr-look-cap {
+        font-size: 12px;
+        color: #a7a8ae;
+      }
+      .fr-tick {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 2px solid #5a5b61;
+        flex: none;
+        box-sizing: border-box;
+      }
+      .fr-tick.fr-tick-on {
+        width: 20px;
+        height: 20px;
+        border: 0;
+        background: #e9b949 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 12.5 10.5 15.5 16.5 9' fill='none' stroke='%231D1E21' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 20px 20px no-repeat;
+      }
+      .fr-thumb {
+        position: relative;
+        flex: none;
+        width: 96px;
+        height: 54px;
+        border-radius: 6px;
+        background: #d8d1c3;
+        overflow: hidden;
+      }
+      .fr-thumb-floor {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 32%;
+        background: #9c8c78;
+      }
+      .fr-thumb-chip {
+        position: absolute;
+        display: flex;
+        font-family: 'Oswald', sans-serif;
+        font-weight: 600;
+        line-height: 1;
+        max-width: 88px;
+        overflow: hidden;
+      }
+      .fr-thumb-words {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: clip;
+      }
+      .fr-thumb-lowerThird .fr-thumb-chip {
+        left: 5px;
+        bottom: 5px;
+        align-items: baseline;
+        gap: 3px;
+        padding: 2px 5px;
+        border-radius: 3px;
+        background: rgba(18, 17, 20, 0.86);
+      }
+      .fr-thumb-lowerThird .fr-thumb-words {
+        font-size: 5px;
+        color: #ffffff;
+      }
+      .fr-thumb-lowerThird .fr-thumb-num {
+        font-size: 12px;
+        color: #e9b949;
+      }
+      .fr-thumb-centre .fr-thumb-chip {
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        flex-direction: column;
+        align-items: center;
+        padding: 3px 8px;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.58);
+      }
+      .fr-thumb-centre .fr-thumb-words {
+        font-size: 4px;
+        color: #ffffff;
+      }
+      .fr-thumb-centre .fr-thumb-num {
+        font-size: 20px;
+        color: #ffffff;
+      }
+      .fr-thumb-cornerBadge .fr-thumb-chip {
+        top: 4px;
+        right: 4px;
+        flex-direction: column;
+        align-items: center;
+        padding: 2px 5px;
+        border-radius: 4px;
+        background: #e9b949;
+        max-width: 44px;
+      }
+      .fr-thumb-cornerBadge .fr-thumb-words {
+        font-size: 3px;
+        line-height: 1.2;
+        color: #3a2c08;
+        max-width: 34px;
+      }
+      .fr-thumb-cornerBadge .fr-thumb-num {
+        font-size: 11px;
+        color: #1d1e21;
+      }
+      .fr-size {
+        margin-top: 4px;
+      }
+      .fr-options {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .fr-root .fr-opt {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 46px;
+        padding: 0 12px;
+        border: 1px solid #3a3b41;
+        border-radius: 10px;
+        background: #232428;
+        color: #f1f1f3;
+        font-size: 15px;
+        text-align: left;
+      }
+      .fr-root .fr-opt.fr-on {
+        border: 2px solid #e9b949;
+        background: #26272b;
+        padding: 0 11px;
+      }
+      .fr-opt-name {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .fr-opt.fr-on .fr-opt-name {
+        font-weight: 700;
+      }
+      .fr-dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 2px solid #5a5b61;
+        flex: none;
+        box-sizing: border-box;
+      }
+      .fr-dot.fr-dot-on {
+        border: 6px solid #e9b949;
+      }
+      /* The option's name and its tag. When the row is too narrow for
+         both, the tag wraps under the name; the radio dot stays put. */
+      .fr-opt-words {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px 10px;
+      }
+      .fr-suggested {
+        font-size: 12px;
+        color: #e9b949;
+        font-weight: 600;
+      }
+      .fr-program-tag {
+        flex: none;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #3a1e21;
+        color: #f6c9cb;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .fr-box {
+        display: flex;
+        gap: 10px;
+        padding: 12px;
+        border-radius: 10px;
+        background: #26272b;
+        font-size: 13px;
+        color: #d4d5da;
+      }
+      .fr-box-warn {
+        flex-direction: column;
+        gap: 4px;
+        background: #3a2f14;
+        color: #ffd699;
+      }
+      .fr-box-title {
+        color: #ffd699;
+        font-size: 14px;
+      }
+      .fr-info-icon {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        margin-top: 1px;
+        border-radius: 50%;
+        border: 2px solid #a7a8ae;
+        color: #a7a8ae;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 14px;
+        text-align: center;
+        box-sizing: border-box;
+      }
+      .fr-ready {
+        padding-top: 22px;
+        gap: 16px;
+      }
+      .fr-done-mark {
+        width: 40px;
+        height: 40px;
+        margin-bottom: 6px;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23233A2E'/%3E%3Cpath d='M7 12.5 10.5 16 17 9' fill='none' stroke='%238FE0B4' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
+      .fr-checks {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .fr-check {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 0;
+        border-bottom: 1px solid #2c2d32;
+        font-size: 14px;
+      }
+      .fr-check-warn {
+        color: #ffd699;
+      }
+      .fr-led {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #3fcb7e;
+        flex: none;
+      }
+      .fr-led.fr-led-warn {
+        background: #e9b949;
+      }
+      .fr-foot {
+        position: sticky;
+        bottom: 0;
+        padding: 14px 16px 16px;
+        border-top: 1px solid #34353a;
+        background: #202125;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .fr-foot.fr-foot-two {
+        display: grid;
+        grid-template-columns: 1fr 2fr;
+      }
+      .fr-root .fr-btn-gold {
+        min-height: 52px;
+        border: 0;
+        border-radius: 12px;
+        background: #e9b949;
+        color: #1d1e21;
+        font-weight: 700;
+        font-size: 16px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        padding: 0 10px;
+      }
+      .fr-root .fr-btn-gold:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .fr-root .fr-btn-ghost {
+        min-height: 52px;
+        border: 1px solid #3a3b41;
+        border-radius: 12px;
+        background: #26272b;
+        color: #f1f1f3;
+        font-weight: 600;
+        font-size: 15px;
+        min-width: 0;
+      }
+      .fr-root .fr-btn-text {
+        min-height: 40px;
+        border: 0;
+        background: transparent;
+        color: #d4d5da;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      button.ctl.status-first-run {
+        min-height: 40px;
+        border: 0;
+        background: transparent;
+        color: #e9b949;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 0;
+        align-self: flex-start;
+      }
+      /* A short dock: smaller gaps, so the footer leaves room for the step. */
+      @media (max-height: 560px) {
+        .fr-head {
+          padding: 10px 14px 8px;
+          gap: 6px;
+        }
+        .fr-body {
+          padding: 12px 14px;
+          gap: 10px;
+        }
+        .fr-foot {
+          padding: 10px 14px 12px;
+        }
+        .fr-root .fr-btn-gold,
+        .fr-root .fr-btn-ghost {
+          min-height: 44px;
         }
       }
     </style>
@@ -2498,6 +3099,8 @@
         <div data-testid="pane-presets" class="pane pane-presets" hidden></div>
         <div data-testid="pane-setup" class="pane pane-setup" hidden></div>
         <div data-testid="pane-diagnostics" class="pane pane-status" hidden></div>
+        <!-- T10: first-time setup. While it runs, the tabs and other panes hide. -->
+        <div data-testid="pane-first-run" class="pane pane-first-run" hidden></div>
       </div>
     </div>
     <!-- T2: the installer writes live-counter-config.js beside this page with
