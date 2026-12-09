@@ -5,7 +5,7 @@
 // dist/dock.html in parallel, and a config file there would change how all of
 // them connect. No `?wsPort=` here, so the port really comes from the file.
 // The rule itself is unit-tested in tests/protocol/installer-config.test.ts.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/first-run-off.js';
 import type { Page } from '@playwright/test';
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

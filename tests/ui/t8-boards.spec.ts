@@ -6,7 +6,7 @@
 // are tested where they live; this file covers the Live boards that had no
 // test of their own: before a count, the +1 key hint on both systems,
 // automatic, finished, not connected, and the short dock at 300 x 300.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/first-run-off.js';
 import type { Page } from '@playwright/test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';

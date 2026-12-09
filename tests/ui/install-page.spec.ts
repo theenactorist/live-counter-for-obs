@@ -108,6 +108,10 @@ test.describe('install page @p1 @install-page', () => {
     await expect(pick(page, 'windows')).toHaveAttribute('aria-pressed', 'false');
     await expect(note(page)).toHaveText('We picked Mac for this computer. On Windows? Switch above.');
     await expect(page.getByText('Paste this in Terminal and press Return')).toBeVisible();
+    // T10: step 3 says the panel's own setup puts the counter in the scene.
+    await expect(page.locator('#install .step-text').last()).toHaveText(
+      'The Live Counter panel is there and connected. A short setup in the panel puts the counter in your scene.',
+    );
     await expect(page.getByText('Install on the computer that runs OBS.', { exact: false })).toBeHidden();
     await page.locator('#update > summary').click();
     await expect(page.locator('#cmd-mac-uninstall')).toHaveText(`curl -fsSL ${site.origin}/uninstall.sh | bash`);
@@ -207,6 +211,9 @@ test.describe('install page @p1 @install-page', () => {
     await page.locator('.phone-only [data-pick="windows"]').click();
     await expect(phoneCmd.filter({ visible: true })).toHaveText(`irm ${site.origin}/install.ps1 | iex`);
     await expect(page.getByText('Paste the line in PowerShell and press Enter.')).toBeVisible();
+    await expect(
+      page.getByText('Open OBS. The panel is there and connected, and a short setup puts the counter in your scene.'),
+    ).toBeVisible();
     await page.getByRole('button', { name: "Copy this page's link" }).click();
     await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${site.origin}/`);
