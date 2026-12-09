@@ -816,7 +816,8 @@
       } else {
         Say 'Keys: Ctrl+Alt with = adds one, - takes one away, Z undoes, P pauses, H shows or hides.'
       }
-      Say 'To show the counter, pick your scene in OBS, then click Add overlay to my scene in the panel.'
+      Say 'A short setup in the Live Counter panel puts the counter in your scene.'
+      Say 'It opens narrow the first time: drag its edge to make it wider. OBS remembers the size.'
       Say 'Done. Open OBS.'
     }
   }

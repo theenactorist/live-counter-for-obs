@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { startMockObs } from '../../tests/helpers/mock-obsws.js';
+import { firstRunOff } from '../../tests/helpers/first-run-off.js';
 import { ROOT, SHOTS } from './paths.js';
 
 const DIST = path.join(ROOT, 'dist');
@@ -29,6 +30,9 @@ test('capture the dock and the overlay', async ({ browser }) => {
     const overlayCtx = await browser.newContext({ viewport: CANVAS, deviceScaleFactor: 1, colorScheme: 'dark' });
     const overlay = await overlayCtx.newPage();
     const dockCtx = await browser.newContext({ viewport: DOCK_VIEWPORT, deviceScaleFactor: 2, colorScheme: 'dark' });
+    // R5: no presets and no count yet, so first-time setup (T10) would open
+    // over the panel; this session is set up through Status and Setup instead.
+    await firstRunOff(dockCtx);
     const dock = await dockCtx.newPage();
 
     await overlay.goto(`${OVERLAY}?port=${mock.port}`);

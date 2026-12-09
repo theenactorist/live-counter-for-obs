@@ -3,7 +3,7 @@
 // obs-websocket server, proving the whole dock <-> obs-websocket <-> overlay
 // pipeline (not just each half in isolation, as tests/ui/live.spec.ts and
 // tests/ui/overlay.spec.ts each already do).
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/first-run-off.js';
 import type { Page } from '@playwright/test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';

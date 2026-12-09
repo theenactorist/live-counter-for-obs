@@ -24,8 +24,8 @@ One line installs all three. For the same steps with pictures, open `install-gui
 
 1. Open OBS once, so it saves its settings. Then **quit OBS**. The installer changes OBS settings, so OBS must be closed.
 2. Copy the line for your computer from the install page, https://live-counter-for-obs.vercel.app, or from below. Paste it and wait for **Done. Open OBS.**
-3. Open OBS. The **Live Counter** panel is there and already connected.
-4. Put the scene you want the counter in into **Program**. In the panel, click **Add overlay to my scene**. It is on the **Live** tab before a count starts, and on the **Status** tab under **Add the overlay to a scene**.
+3. Open OBS. The **Live Counter** panel is there and connected. It opens narrow the first time: drag its edge to make it wider. OBS remembers the size. A short setup in the panel puts the counter in your scene: what it says, how it looks and moves, and which scene. Nothing shows on screen until you start a count.
+4. To add the counter to more scenes later, put the scene in **Program**, then on the panel's **Status** tab click **Add overlay to my scene** under **Add the overlay to a scene**. **Run first-time setup again** is at the bottom of Status.
 
 ### On a Mac
 
@@ -152,6 +152,7 @@ It removes the panel, the hotkey script from every scene collection, and the Liv
 ## If something breaks
 
 - **The installer stops with a message:** it names the fix (for example, quit OBS) and changes nothing. Do what it says, then run it again.
+- **No Live Counter panel?** In OBS, open the **Docks** menu and tick **Live Counter**.
 - **The dock looks stuck or frozen:** reload it (right-click the dock → Reload, or close and reopen it from Docks). The count is kept.
 - **OBS crashes or you have to restart it:** when OBS reopens, the dock restores your last count, paused, so you can check the number before continuing.
 - **OBS asks "Are you sure you want to exit?" when quitting:** that is OBS's own exit confirmation, not a Live Counter warning. Your count is already saved, so it is safe to confirm.
@@ -170,7 +171,7 @@ Copy the Live Counter folder (`live-counter-for-obs`) onto the streaming compute
 2. In OBS: **Tools → WebSocket Server Settings**. Tick **Enable WebSocket server** and leave **Enable Authentication** ticked. Note the Server Port (usually 4455). Click **Show Connect Info** and copy the Server Password. Click Apply, then OK.
 3. In OBS: **Docks → Custom Browser Docks**. In an empty row, type a name such as "Live Counter" and paste the **Dock URL** from `setup.html`. Click Apply.
 4. The new dock opens on the **Live tab** with a **Connect to OBS** card. Check that the Port matches step 2, click **Paste** next to Password, then click **Connect**. If Paste does nothing or says it is blocked, type the password into the field instead. You can also connect from the dock's **Status** tab: open **Connection settings**, click Paste next to Password (or type it), then Save. The Status tab says **All good** once everything is connected.
-5. Add the overlay. The easy way: put the scene for the counter in Program, open the dock's **Status** tab and click **Add overlay to my scene** under **Add the overlay to a scene**. It creates the Browser Source with the right settings. The manual way: add a **Browser Source** to your scene using the **Overlay URL** from `setup.html`.
+5. Add the overlay. The easy way: once the dock connects, its first-time setup opens and puts the counter in the scene you pick. Later, or for more scenes, put the scene for the counter in Program, open the dock's **Status** tab and click **Add overlay to my scene** under **Add the overlay to a scene**. It creates the Browser Source with the right settings. The manual way: add a **Browser Source** to your scene using the **Overlay URL** from `setup.html`.
 6. In OBS: **Tools → Scripts**, click **+** and choose `counter-hotkeys.lua` from the Live Counter folder. The suggested keys (see Hotkeys above) are set where none are set yet. Repeat this in each scene collection you use.
 
 The dock's Status tab shows a check for each part and puts the fix next to anything that needs one.

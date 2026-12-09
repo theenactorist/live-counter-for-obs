@@ -293,6 +293,8 @@ describe.skipIf(process.platform !== 'darwin')('Mac installer (install.sh)', () 
     const r = await run(installSh, f);
     expect(r.code, r.out).toBe(0);
     expect(r.out.trim().split('\n').at(-1)).toBe('Done. Open OBS.');
+    // R5: says before OBS opens that the panel opens narrow once.
+    expect(r.out).toContain('It opens narrow the first time: drag its edge to make it wider. OBS remembers the size.');
     expect(r.out).not.toContain('Abc123def456GhiJ');
   });
 

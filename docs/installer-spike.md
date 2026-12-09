@@ -126,6 +126,21 @@ The T6 job installs the real OBS Studio 33.0.3 for Windows silently into `C:\Too
 - **`live-counter-config.js`** inherits no permissions and has one rule, full control for the signed-in user only; the installer's output never shows the password.
 - **Uninstall** removed the folder, the dock and the script from both collections, and left WebSocket on with auth on.
 
+## The panel's first size (T10)
+
+Checked on 2026-12-09 on the dev Mac in the real OBS 33.0.1, with the settings folder backed up first and restored after (`diff -rq` against the backup found no difference). Window sizes came from the macOS window list (bounds only) and from the dock's own page over the remote debugging port; no screen captures.
+
+- **A fresh install, no saved layout** (`DockState` removed from `[BasicWindow]` in `user.ini`): OBS docked the new Live Counter panel inside the main window, **80 px wide and 798 px tall**. There was no separate window. On quit, OBS saved the panel into `DockState` as `Live Counter_extraBrowser`, beside its own docks (scenes, sources, mixer, transitions, controls, stats).
+- **An existing layout without the panel** (the usual case, a `DockState` saved before Live Counter was installed): OBS docked the panel at the top-left corner of the main window, **80 px wide and 535 px tall**. This matches what Olumide saw on Windows: the panel squeezed into a corner.
+- **Can the installers size only this panel?** No. `ExtraBrowserDocks` holds only `title`, `url` and `uuid` for each panel, with no size. The size and place live only in `DockState`, a base64 Qt `saveState` blob for the whole window, with every dock in one record. Setting one dock's width means decoding and rewriting the operator's whole layout, which the rule above forbids ("Do not write `DockState`"). So the installers leave the layout alone.
+- **What the panel does instead** (`src/dock/dock.html`, "T10 part 1"):
+  - From 300 px wide up, the panel looks as drawn.
+  - Under 300 px, one line at the top says "Drag the panel's edge to make it wider.", and rows wrap so nothing is cut off and no word is squeezed.
+  - Under 200 px, the four tabs wrap onto two rows, and the side padding shrinks.
+  - Under 160 px, single words no longer fit, so only that one line shows. Everything comes back, where it was, as soon as the panel is wider. At the 80 px OBS gives a new panel, the operator sees the line and nothing else.
+  - `tests/ui/t10-panel-size.spec.ts` checks 80, 160, 240 and 300 px: at 160 and 240, no box or line of text reaches past the edge on any tab, and the tabs stay one or two lines tall. First-time setup has the same checks for each of its steps.
+- **Not checked:** Windows. OBS uses the same Qt dock code there, so the same 80 px first size is likely, but this run did not prove it.
+
 ## Findings outside the plan
 
 - **OBS auto-updated itself mid-spike, 32.2.2 to 33.0.0.** The first launch showed "Updating OBS Studio: Extracting update..."; the update installed when OBS was quit. Everything after that ran on 33.0.0, and every change above worked on both. The OBS 33 update did not touch the probe folder inside the settings folder. AGENTS.md's target (31.x and 32.x) should add 33.x.

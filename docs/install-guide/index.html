@@ -319,7 +319,7 @@
         <li class="group">Install</li>
         <li><a href="#install">1. Paste one line</a></li>
         <li><a href="#double-click">Or double-click</a></li>
-        <li><a href="#in-obs">2. Add the overlay in OBS</a></li>
+        <li><a href="#in-obs">2. Set it up in OBS</a></li>
         <li class="group">After installing</li>
         <li><a href="#check">Check that everything works</a></li>
         <li><a href="#sunday">Using it on a Sunday</a></li>
@@ -434,13 +434,14 @@
 
       <section class="step" id="in-obs">
         <p class="step__num">Step 2</p>
-        <h2>Add the overlay in OBS</h2>
+        <h2>Set it up in OBS</h2>
         <ol class="steps">
-          <li>Open OBS. The <b>Live Counter</b> panel is there and already connected.</li>
-          <li>Put the scene for the counter in <b>Program</b> (on air). The overlay goes into that scene.</li>
-          <li>In the panel, click <b>Add overlay to my scene</b>. It is on the <b>Live</b> tab before a count starts, and on the <b>Status</b> tab under <b>Add the overlay to a scene</b>.</li>
+          <li>Open OBS. The <b>Live Counter</b> panel is there and connected. It opens narrow the first time: drag its edge to make it wider. OBS remembers the size.</li>
+          <li>A short setup in the panel puts the counter in your scene. It asks what the counter says, how it looks and moves, and which scene. The scene in <b>Program</b> is picked for you; click <b>Add to</b> and the scene name.</li>
+          <li>On the last step, save your choices as a preset (it suggests <b>Sunday service</b>), and the panel opens <b>Live</b> ready to start.</li>
         </ol>
-        <p>This creates a Browser Source named <b>Live Counter Overlay</b> with the recommended settings, and the panel shows <b>Overlay added to</b> and your scene name. In <b>Studio Mode</b>, a source added to the Program scene goes on air at your next Transition.</p>
+        <p>Setup creates a Browser Source named <b>Live Counter Overlay</b> with the recommended settings. Nothing shows on screen until you start a count, and Start asks first when viewers can see it. In <b>Studio Mode</b>, a source added to the Program scene goes on air at your next Transition.</p>
+        <p>To add the counter to more scenes later, put the scene in <b>Program</b> and click <b>Add overlay to my scene</b> on the <b>Status</b> tab, under <b>Add the overlay to a scene</b>. <b>Run first-time setup again</b> is at the bottom of Status.</p>
         <p>The keyboard shortcuts are already set. Keys you set before are never changed.</p>
         <table>
           <thead><tr><th>Action</th><th>Windows</th><th>Mac</th></tr></thead>
@@ -455,7 +456,7 @@
         <p>To change a key, open <b>Settings → Hotkeys</b>, scroll to the five entries starting <b>Live Counter:</b>, click a box and press your keys. If a key is also used by another OBS hotkey, pressing it fires both, so change one of them.</p>
         <div class="figs two">
           <figure class="shot shot--dock">
-            <a class="frame-img zoom" href="img/dock-add-overlay-confirm.png"><img src="img/dock-add-overlay-confirm.png" alt="Status tab saying All good, with Overlay added to Scene under Add the overlay to a scene." loading="lazy" width="712" height="1088" /></a>
+            <a class="frame-img zoom" href="img/dock-setup-ready.png"><img src="img/dock-setup-ready.png" alt="First-time setup's last step, You're ready: connected to OBS, counter added to the scene, keys ready, and Save and go to Live." loading="lazy" width="712" height="1400" /></a>
           </figure>
           <figure class="shot shot--wide">
             <a class="frame-img zoom" href="img/obs-settings-hotkeys.png"><img src="img/obs-settings-hotkeys.png" alt="OBS Settings window open on the Hotkeys page." loading="lazy" width="1600" height="1243" /></a>
@@ -518,6 +519,7 @@
         <h2>If something goes wrong</h2>
         <ul class="plain">
           <li><b>The installer stopped with a message.</b> It names the fix, such as quitting OBS, and changed nothing. Do what it says, then run it again.</li>
+          <li><b>No Live Counter panel?</b> In OBS, open the <b>Docks</b> menu and tick <b>Live Counter</b>.</li>
           <li><b>Panel frozen.</b> Right-click it and choose <b>Reload</b>, or reopen it from <b>Docks</b>. The count is kept.</li>
           <li><b>OBS crashed or restarted.</b> The panel restores your count, paused, so you can check the number first.</li>
           <li><b>OBS asks "Are you sure you want to exit?"</b> That is OBS's normal question. Your count is saved, so it is safe to confirm.</li>
@@ -617,7 +619,7 @@
       <section class="step" id="step-5">
         <p class="step__num">By hand, step 5</p>
         <h2>Add the overlay to your scene</h2>
-        <p>The easy way is the same as after the installer: put the scene in <b>Program</b> and click <b>Add overlay to my scene</b> on the Status tab, under <b>Add the overlay to a scene</b>. If an overlay already exists, the button reads <b>Add overlay to this scene</b> or <b>Fix the overlay</b> instead.</p>
+        <p>The easy way is the same as after the installer: the first time the panel connects, a short setup puts the counter in the scene you pick. For more scenes later, put the scene in <b>Program</b> and click <b>Add overlay to my scene</b> on the Status tab, under <b>Add the overlay to a scene</b>. If an overlay already exists, the button reads <b>Add overlay to this scene</b> or <b>Fix the overlay</b> instead.</p>
         <h3>The manual way</h3>
         <ol class="steps">
           <li>In <b>Sources</b>, click <b>+</b> and choose <b>Browser</b>. Name it <code>Live Counter Overlay</code> and click <b>OK</b>. (OBS 32 and later open an <b>Add Source</b> window; older versions show a short menu.)</li>

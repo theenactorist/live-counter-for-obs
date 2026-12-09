@@ -600,7 +600,8 @@ main() {
   else
     say "Keys: Ctrl+Option with = adds one, - takes one away, Z undoes, P pauses, H shows or hides."
   fi
-  say "To show the counter, pick your scene in OBS, then click Add overlay to my scene in the panel."
+  say "A short setup in the Live Counter panel puts the counter in your scene."
+  say "It opens narrow the first time: drag its edge to make it wider. OBS remembers the size."
   say "Done. Open OBS."
 }
 

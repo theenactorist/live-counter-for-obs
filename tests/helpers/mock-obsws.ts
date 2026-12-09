@@ -47,6 +47,13 @@ export interface MockObsOptions {
   inputs?: MockInputSeed[];
   /** Seeds GetSceneList (gate fix wave) — default `[programScene]`, plus any scene named by an input seed's `scenes`. */
   scenes?: string[];
+  /**
+   * T10: GetSceneList as OBS sends it for a Scenes list shown top to bottom
+   * in this order: the array starts at the bottom scene, and `sceneIndex` 0
+   * is the bottom one. Every name must also be a scene (programScene or
+   * `scenes`). Omitted: the order the scenes were created in, as before.
+   */
+  sceneListTopToBottom?: string[];
 }
 
 /** One scene item as GetSceneItemList reports it (gate fix wave) — only the fields add-overlay reads. */
@@ -276,9 +283,13 @@ export async function startMockObs(opts: MockObsOptions = {}): Promise<MockObs> 
           break;
         }
         case 'GetSceneList': {
+          const order = opts.sceneListTopToBottom;
           responseData = {
             currentProgramSceneName: programScene,
-            scenes: Array.from(sceneItems.keys()).map((sceneName, i) => ({ sceneName, sceneIndex: i })),
+            scenes:
+              order !== undefined
+                ? [...order].reverse().map((sceneName, i) => ({ sceneName, sceneIndex: i }))
+                : Array.from(sceneItems.keys()).map((sceneName, i) => ({ sceneName, sceneIndex: i })),
           };
           break;
         }

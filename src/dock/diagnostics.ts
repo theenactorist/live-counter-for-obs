@@ -94,6 +94,8 @@ export interface MountDiagnosticsViewOptions {
   onChecksChange?: (toCheck: number) => void;
   /** T8 part 6: the key bound to +1, for "Keys ready (+1 is …)". */
   keyHint?: () => string | null;
+  /** T10: opens first-time setup again (the footer's "Run first-time setup again"). */
+  onRunFirstRun?: () => void;
 }
 
 export type RowState = 'ok' | 'warn' | 'fail' | 'neutral';
@@ -623,14 +625,22 @@ export async function overlaySourceNames(client: ObsWsClient): Promise<string[] 
  * their SETTINGS URL, not by name, so one the operator added by hand under
  * any name is still found.
  */
-async function performOverlayScan(client: ObsWsClient): Promise<OverlayScan> {
+// T10: `targetScene` scans that scene instead of the Program scene, for
+// first-time setup's "Add to <scene>". Such a scan is never published (the
+// Status rows and the Live block describe the Program scene only).
+async function performOverlayScan(client: ObsWsClient, targetScene?: string): Promise<OverlayScan> {
   try {
     const videoSettings = await client.request('GetVideoSettings');
     const baseWidth = Number(videoSettings.baseWidth);
     const baseHeight = Number(videoSettings.baseHeight);
 
-    const sceneResp = await client.request('GetCurrentProgramScene');
-    const sceneName = String(sceneResp.currentProgramSceneName);
+    let sceneName: string;
+    if (targetScene !== undefined) {
+      sceneName = targetScene;
+    } else {
+      const sceneResp = await client.request('GetCurrentProgramScene');
+      sceneName = String(sceneResp.currentProgramSceneName);
+    }
 
     const listResp = await client.request('GetInputList');
     const inputs = (listResp.inputs ?? []) as InputListEntry[];
@@ -836,11 +846,43 @@ export function runAddOverlay(client: ObsWsClient, intent: OverlayIntent, port: 
   return run;
 }
 
-async function performOverlayAction(client: ObsWsClient, intent: OverlayIntent, port: number): Promise<AddOverlayResult> {
+/**
+ * T10: first-time setup's "Add to <scene>", for any scene the operator picks
+ * (not only the Program scene). The same scene-aware rule as the Status
+ * button, decided by a fresh scan of that scene: no overlay anywhere creates
+ * one, an overlay already in that scene is fixed (never given a second one),
+ * and an overlay in another scene is added to this one as the same source.
+ * Shares the single-flight lock with `runAddOverlay`.
+ */
+export function runAddOverlayToScene(client: ObsWsClient, sceneName: string, port: number): Promise<AddOverlayResult> {
+  if (addOverlayInFlight !== null) return addOverlayInFlight;
+  const run = performOverlayAction(client, 'auto', port, sceneName).finally(() => {
+    addOverlayInFlight = null;
+    setAddOverlayBusy(false);
+  });
+  addOverlayInFlight = run;
+  setAddOverlayBusy(true);
+  return run;
+}
+
+async function performOverlayAction(
+  client: ObsWsClient,
+  requested: OverlayIntent | 'auto',
+  port: number,
+  targetScene?: string,
+): Promise<AddOverlayResult> {
+  // After any write, publish the Program scene's own scan: it is the only
+  // one Status and Live describe (T10: even when first-time setup acted on
+  // another scene).
+  const publishAfter = async (): Promise<void> => {
+    publishScan(client, await performOverlayScan(client));
+  };
   try {
-    const scan = await performOverlayScan(client);
-    publishScan(client, scan);
+    const scan = await performOverlayScan(client, targetScene);
+    if (targetScene === undefined) publishScan(client, scan);
     if (scan.status === 'unknown') return { ok: false, message: scan.message };
+    const intent: OverlayIntent =
+      requested !== 'auto' ? requested : scan.status === 'in-scene' ? 'fix' : scan.status === 'other-scene' ? 'attach' : 'create';
 
     // Ruling B: NO credentials in what gets written into the scene
     // collection. The password-bearing URL remains available from
@@ -862,7 +904,7 @@ async function performOverlayAction(client: ObsWsClient, intent: OverlayIntent, 
       // (now genuinely all-clear) and allMatches after the write; eyeEnabled
       // is unaffected by this action but a stale value would still be wrong
       // the moment the eye toggle itself changes.
-      publishScan(client, await performOverlayScan(client));
+      await publishAfter();
       return { ok: true, action: 'updated', sceneName: scan.sceneName, inputName: scan.inputName };
     }
 
@@ -873,7 +915,7 @@ async function performOverlayAction(client: ObsWsClient, intent: OverlayIntent, 
       // touching its settings here would reconfigure a scene the operator did
       // not ask about. Fix is a separate, explicitly-confirmed action.
       await client.request('CreateSceneItem', { sceneName: scan.sceneName, sourceName: scan.inputName });
-      publishScan(client, await performOverlayScan(client));
+      await publishAfter();
       return { ok: true, action: 'attached', sceneName: scan.sceneName, inputName: scan.inputName };
     }
 
@@ -887,7 +929,7 @@ async function performOverlayAction(client: ObsWsClient, intent: OverlayIntent, 
           inputKind: BROWSER_SOURCE_KIND,
           inputSettings: settings,
         });
-        publishScan(client, await performOverlayScan(client));
+        await publishAfter();
         return { ok: true, action: 'created', sceneName: scan.sceneName, inputName: candidate };
       } catch (err) {
         if (!isNameTakenError(err)) throw err;
@@ -1082,6 +1124,7 @@ const STATUS_LINE_WS = 'Counting works. Connect to OBS for the keys and ON AIR.'
 const STATUS_LINE_OVERLAY = 'Counting works. Fix the overlay before you go live.';
 const STATUS_LINE_KEYS = 'Counting works. The keys need a look.';
 const STATUS_LINE_LINK = 'Counting works. The link to the overlay needs a look.';
+export const RUN_FIRST_RUN_LABEL = 'Run first-time setup again';
 export const OVERLAY_MISSING_TEXT = 'The overlay isn’t in this scene yet.';
 
 export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnosticsViewOptions): DiagnosticsViewHandle {
@@ -1353,6 +1396,15 @@ export function mountDiagnosticsView(container: HTMLElement, opts: MountDiagnost
   const copyFallback = el('div', { 'data-testid': 'copy-fallback', class: 'field-error' }, COPY_BLOCKED_TEXT);
   copyFallback.hidden = true;
   footer.append(copyConfirm, copyFallback);
+
+  // T10: setup opens by itself only once; this brings it back on purpose,
+  // with or without presets saved.
+  if (opts.onRunFirstRun !== undefined) {
+    const runFirstRun = opts.onRunFirstRun;
+    const again = button('diag-run-first-run', RUN_FIRST_RUN_LABEL, { extraClass: 'status-first-run' });
+    again.addEventListener('click', () => runFirstRun());
+    footer.appendChild(again);
+  }
 
   const footLine = el('div', { class: 'status-foot-line' });
   footLine.appendChild(el('span', { 'data-testid': 'diag-version', class: 'status-version' }, `Version ${VERSION}`));

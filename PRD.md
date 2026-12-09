@@ -1,10 +1,11 @@
 # Product Requirements Document: Live Counter for OBS
 
-**Status:** v1.2 (2026-10-24): one-action install amendment. v1.1: Phase 0 feasibility gate **passed** 2026-08-01 (see `docs/phase0-results.md`); architecture confirmed
+**Status:** v1.3 (2026-12-09): first-time setup amendment. v1.2 (2026-10-24): one-action install amendment. v1.1: Phase 0 feasibility gate **passed** 2026-08-01 (see `docs/phase0-results.md`); architecture confirmed
 **Supersedes:** v1.0 (`~/Downloads/obs-live-counter-prd.md`)
 **Platforms:** Windows and macOS (OBS 31 to 33; developed against OBS 32.1.2; the installer hooks were checked on OBS 32.2.2 and 33.0.0)
 **Deployment context:** Private use — the owner's church livestream. Not a public release.
 **Changelog from v1.0:** architecture changed from local-server-plus-helper-app to everything-inside-OBS; audience narrowed to private use (drops installers, code signing, public-release gates); all findings from the 2026-08-01 PRD review folded in (see `prd-review-2026-08-01.md`); "Codex" references removed — the implementer is the Claude Code agent.
+**Changelog from v1.2 (2026-12-09):** first-time setup in the panel (§7.1b): the first time the panel connects to OBS with nothing saved, four short steps pick the words, look, motion and scene, add the counter to that scene and save a preset, without putting anything on air; the panel works at any width OBS gives it (§9); ACs 40 to 46 added.
 **Changelog from v1.1 (2026-10-24):** a script installer is now in scope (one pasted command, or a double-click file in the release zip; §5, §7.1a), backed by the T1 installer spike (`docs/installer-spike.md`); OBS 31 to 33; the hotkey script pre-sets its five keys when none are saved (§8.12); the dock reads an installer connection file and flags an overlay that points at an old copy (§8.13); ACs 33 to 39 added. The manual install (§7.1, AC 32) is unchanged.
 
 ## 1. Product summary
@@ -103,11 +104,23 @@ The main install path from v1.2. The manual steps in §7.1 keep working (AC 32).
    6. Adds the hotkey script to every scene collection, not only the current one. An existing `counter-hotkeys.lua` entry is repointed to the fixed folder with its saved keys kept; each collection ends with one entry.
    7. Adds the `Live Counter` dock last, or repoints an existing one, because it is the change the operator sees.
    8. Reads every changed file back. On any failure it puts the saved copies back and names the fix; on success it prints "Done. Open OBS."
-3. The operator opens OBS. The dock is there and connected with no typing, the five hotkeys are pre-set (§8.12), and one click in the dock adds the overlay to the scene the operator chooses. The installer never adds or changes a Browser Source; an overlay left from an earlier manual install is flagged in the dock and fixed with one click (§8.13).
+3. The operator opens OBS. The dock is there and connected with no typing, the five hotkeys are pre-set (§8.12), and a short setup in the dock puts the counter in the scene the operator chooses (§7.1b). The installer never adds or changes a Browser Source; an overlay left from an earlier manual install is flagged in the dock and fixed with one click (§8.13).
 4. Rules: the Mac installer uses bash and built-in macOS tools only (never Python, Homebrew or Node); the Windows installer is PowerShell 5.1 compatible and needs no admin rights. The operator sees plain progress lines, and every failure names the fix. Running the installer again updates in place and never adds duplicates.
 5. The uninstaller (OBS closed, backups first) removes only what the installer added: the `Live Counter` dock entry, the script entries that point into the install folder, and the install folder. It leaves the WebSocket server and Browser Sources alone and says so, one line each.
 
 Setup target with the installer: under 10 minutes from the command to the first +1.
+
+### 7.1b First-time setup (v1.3)
+
+The panel's own first run, after either install. It never puts anything on air.
+
+1. **When it shows.** The first time the panel connects to OBS while no preset is saved and no count has ever been started on this computer, setup opens by itself in place of the tabs. It shows by itself once: **Skip for now** goes to Live, and finishing goes to Live, and either way it never opens by itself again. Status has **Run first-time setup again** at any time. An install that already has presets or a count never sees it unasked. Reset everything clears that it was seen, so it opens again on the next connect. While the panel is not connected, it waits.
+2. **Step 1, the words.** What it should say (prefilled `HALLELUJAH × {count}`), Start at and Finish at (checked as in Setup), and Manual or Automatic (Automatic adds how often it counts). A live preview, marked "Preview, not on air", shows the counter at the OBS canvas's shape.
+3. **Step 2, the look.** Lower third, Centre or Corner badge, and Small, Medium or Large (×0.75, ×1 and ×1.33 of the look's standard sizes). The preview follows.
+4. **Step 3, the motion.** Pop (marked Suggested and picked), Fade, Slide up, Flip or No motion. Picking one plays it in the preview; **Play it again** replays it.
+5. **Step 4, the scene.** The scene list from OBS, in OBS's order, with the Program scene picked and tagged "In Program now". **Add to <scene>** puts the counter in that scene password-free: it adds the existing overlay source when there is one elsewhere, fixes it when the scene already has it, and creates it only when there is none, so it never makes a second one. With Studio Mode on, one line says the counter reaches Program at the next Transition. Not connected, the step says so with **Try now** and **Do this later**.
+6. **Ready.** Checks for the connection, the scene and the +1 key, a preset name (prefilled "Sunday service"), **Save and go to Live** (saves the preset; Live opens with it marked LAST USED and no count started) and **Go to Live without saving**.
+7. **Nothing on air by surprise.** Setup starts no count, so the overlay it adds draws nothing, even in the Program scene. Starting from Live afterwards uses the live-safety confirm (§8.11): the panel learns the new overlay source as soon as the add finishes, so a Start straight after setup still asks first when viewers can see it.
 
 ### 7.2 Create and save a preset
 
@@ -264,6 +277,8 @@ Typeface (bundled, OFL-licensed set with license files shipped — e.g. Inter, O
 
 Four dock views — **Presets** (search, create, load, duplicate, edit, delete, export/import; shows title, range, mode, updated date), **Setup** (below), **Live** (below), **Diagnostics** (connection checklist, settings, overlay/dock URLs, event log, reset).
 
+**Any width (v1.3).** OBS opens a new panel docked about 80 px wide, and the installers can't change that without rewriting the operator's whole window layout (`docs/installer-spike.md`, "The panel's first size"). So the panel fits whatever width it gets: under 300 px it shows one line, "Drag the panel's edge to make it wider.", and its rows wrap so nothing is cut off; under 160 px only that line shows.
+
 **Setup view structure (specified 2026-08-02, operator feedback: "I need the setup to be very simple and to have a preview to show the person setting up what the end result looks like before they get started").** Top to bottom:
 
 1. **Live preview, always visible** — a true WYSIWYG rendering of the overlay at the current settings, updating on every keystroke and every control change. It must be produced by the **same rendering code as the overlay itself** (a shared presentation module), not a lookalike, so the two can never drift. It carries a visible **"Preview"** caption so it is never mistaken for the live output, and it **stays pinned below the tab bar while the operator scrolls** the rest of Setup — the point of the preview is to watch it while changing settings further down.
@@ -344,6 +359,13 @@ The Live view remains fully usable at 300 px dock width; primary controls never 
 37. Loading `counter-hotkeys.lua` into a scene collection with no saved Live Counter keys assigns Ctrl+Option (Mac) or Ctrl+Alt (Windows) with = − Z P H to +1, −1, Undo, Pause/Resume and Show/Hide, and the script log reads `Live Counter: default keys applied to 5 of 5`. A key the operator clears stays cleared after OBS restarts, and saved keys are never replaced. The manual install gets the same keys.
 38. With `live-counter-config.js` beside the dock carrying a revision the dock has not applied, the dock adopts its port and password and connects with no typing; on the next launch with the same revision, the settings saved in the dock win. A malformed file is ignored with one event-log line; a missing file shows nothing and logs nothing. The password appears in no event-log line, no Copy diagnostics text and no URL, and Copy diagnostics names the connection's source.
 39. When connected, an overlay Browser Source in the current program scene whose URL is in another folder than the dock shows "The overlay points at an old copy of Live Counter." in Diagnostics and on the Live tab while no session is running; **Fix overlay settings** names the new address before it writes, and after Fix the note clears. An overlay in the dock's own folder shows no note.
+40. On a computer with no preset saved and no count ever started, the first connect to OBS opens first-time setup with the tabs hidden. **Skip for now** opens Live, and setup does not open by itself again after a reload; Status's **Run first-time setup again** opens it. With a preset saved, or a count started before, it never opens unasked. After Reset everything it opens on the next connect.
+41. Step 1 refuses Next while Start at and Finish at are invalid and names why; the preview shows the typed words with the start value. Step 2 offers Lower third, Centre and Corner badge and Small, Medium and Large, and Back keeps every answer. Step 3 has Pop marked Suggested and picked, and Play it again replays the chosen motion in the preview.
+42. Step 4 lists the OBS scenes in OBS's order with the Program scene picked and tagged "In Program now". **Add to <scene>** creates the password-free overlay in that scene when there is none, adds the existing source when it is in another scene, and fixes it when the scene already has it; it never leaves two overlay sources. With Studio Mode on, the Studio Mode line shows. Not connected, the step shows **Try now** and **Do this later**, and Ready then says the counter isn't in a scene yet.
+43. **Save and go to Live** saves a preset with the chosen words, range, mode, look, size and motion under the typed name, and Live opens with it marked LAST USED and no count running. An empty name is refused with "Give the preset a name." **Go to Live without saving** saves nothing.
+44. Small, Medium and Large give 0.75, 1 and 1.33 times the look's standard sizes in the saved preset.
+45. After setup adds the counter to the Program scene, the overlay shows nothing until a count starts; Start from Live then asks first ("Start <preset> on air?"), and only after confirming does the overlay show the start value.
+46. Under 300 px wide the panel shows "Drag the panel's edge to make it wider." and nothing in any tab or setup step reaches past the edge; under 160 px only that line shows, and the panel comes back as it was when widened. The installers never write `DockState`.
 
 ## 12. Test plan
 

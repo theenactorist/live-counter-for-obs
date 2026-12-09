@@ -2,7 +2,7 @@
 // websocket, no webfonts, zero network access of any kind. Loaded directly
 // via `file://` (the documented "double-click it" path), never through
 // dock.html's app shell.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/first-run-off.js';
 import type { Page } from '@playwright/test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';

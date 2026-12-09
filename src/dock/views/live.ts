@@ -1701,7 +1701,11 @@ export function mountLiveView(
       render();
     },
     reloadPresets(): void {
-      if (controller.getState().session === null) loadIdlePresets();
+      if (controller.getState().session !== null) return;
+      // T10: first-time setup may have just saved a preset and marked it
+      // LAST USED, so read the remembered id again too.
+      lastPresetId = readLastPresetId() ?? lastPresetId;
+      loadIdlePresets();
     },
     destroy(): void {
       destroyed = true;
