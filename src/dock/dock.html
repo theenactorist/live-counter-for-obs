@@ -2330,6 +2330,154 @@
           min-height: 44px;
         }
       }
+      /* ---- T10 part 1: the panel's first size. OBS places a new Custom
+         Browser Dock itself and can give it any size (on Olumide's Windows
+         laptop it opened squeezed into a corner). The installers can't set a
+         size without rewriting the operator's whole layout (see
+         docs/installer-spike.md, "The panel's first size"), so the panel
+         works at any size instead: under 300 px wide, fields wrap and fit,
+         nothing is cut off, and one line says how to widen it. Under 160 px
+         only that line shows. ---- */
+      .narrow-hint {
+        display: none;
+        margin: 0;
+        padding: 8px 12px;
+        background: #3a2f14;
+        border-bottom: 1px solid #5c4a1c;
+        color: #ffd699;
+        font-size: 12px;
+        line-height: 1.35;
+      }
+      @media (max-width: 299px) {
+        .narrow-hint {
+          display: block;
+        }
+        .connect-card {
+          align-items: stretch;
+        }
+        .connect-card label,
+        .settings-row label {
+          flex-wrap: wrap;
+          min-width: 0;
+        }
+        .connect-card input,
+        .settings-row input {
+          width: 100%;
+          min-width: 0;
+        }
+        .diag-url-row input {
+          min-width: 0;
+        }
+        .range-value {
+          min-width: 0;
+        }
+        .status-fold-title,
+        .setup-fold-title {
+          flex: 0 1 auto;
+          min-width: 0;
+          overflow-wrap: break-word;
+        }
+        .presets-header,
+        .two-col-row,
+        .range-row {
+          flex-wrap: wrap;
+        }
+        .presets-header button.ctl.btn-outline-gold {
+          flex: 1 1 auto;
+        }
+        .two-col-row > .form-row {
+          flex: 1 1 100%;
+        }
+        .form-row input,
+        .range-row input {
+          width: 100%;
+          min-width: 0;
+          box-sizing: border-box;
+        }
+        .look-thumb-btn {
+          min-width: 0;
+        }
+        .look-thumb-caption,
+        .look-thumb-sub,
+        .narrow-hint {
+          overflow-wrap: break-word;
+        }
+        /* Rows that can't fit side by side wrap; their parts size to their
+           words, so a button moves to the next line before anything
+           squeezes or spills out. */
+        #app .status-foot-line {
+          flex-wrap: wrap;
+        }
+        #app .seg > * {
+          flex: 1 1 auto;
+        }
+      }
+      /* Under 160 px words are wider than the space for them, so the panel
+         shows only the line that says how to widen it. Nothing else draws,
+         so nothing is cut off; it all comes back as soon as it is wider. */
+      @media (max-width: 159px) {
+        #app [data-testid='app-shell'] > :not(.narrow-hint) {
+          display: none !important;
+        }
+        #app .narrow-hint {
+          font-size: 13px;
+          padding: 12px 8px;
+          overflow-wrap: anywhere;
+        }
+      }
+      /* Under 200 px the four tabs no longer fit side by side, so they wrap
+         onto as many rows as they need instead of drawing over each other. */
+      @media (max-width: 199px) {
+        .tabs {
+          flex-wrap: wrap;
+        }
+        .tabs button {
+          flex: 1 1 auto;
+          min-height: 32px;
+          padding: 0 6px;
+          font-size: 12px;
+        }
+        #app .pane > * {
+          padding-left: 8px;
+          padding-right: 8px;
+        }
+        #app input {
+          max-width: 100%;
+          box-sizing: border-box;
+        }
+        /* Rows that can't fit side by side wrap; their parts size to their
+           words, so the wrap happens before anything spills out. */
+        .live-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        #app :is(.status-summary-line, .status-reset, button.ctl.live-small) {
+          overflow-wrap: break-word;
+        }
+        /* Less padding at the sides, so the words get the room. */
+        #app .setup-body {
+          padding-left: 10px;
+          padding-right: 10px;
+        }
+        #app .setup-group {
+          padding: 0.5rem;
+        }
+        #app .status-summary {
+          margin: 10px 8px 0;
+          padding: 10px;
+          gap: 8px;
+        }
+        #app :is(.setup-fold-summary, .status-fold-summary) {
+          flex-wrap: wrap;
+          gap: 2px 8px;
+        }
+        #app :is(.setup-fold-title, .status-fold-title) {
+          overflow-wrap: break-word;
+        }
+        #app :is(.setup-fold-value, .status-fold-value) {
+          flex: 1 1 100%;
+          text-align: left;
+        }
+      }
     </style>
   </head>
   <body>
@@ -2343,6 +2491,8 @@
           <button type="button" data-testid="tab-setup">Setup</button>
           <button type="button" data-testid="tab-diagnostics"><span class="tab-label">Status</span><span data-testid="status-dot" class="tab-dot" aria-hidden="true" hidden></span></button>
         </nav>
+        <!-- T10 part 1: shown by CSS only while the panel is under 300 px wide. -->
+        <p data-testid="narrow-hint" class="narrow-hint">Drag the panel's edge to make it wider.</p>
         <div data-testid="banner-ws" class="banner banner-warn" hidden></div>
         <div data-testid="pane-live" class="pane pane-live"></div>
         <div data-testid="pane-presets" class="pane pane-presets" hidden></div>
